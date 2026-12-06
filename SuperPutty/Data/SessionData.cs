@@ -645,9 +645,7 @@ namespace SuperPutty.Data
                         backup.Load(reader);
                     foreach (XmlAttribute args in backup.SelectNodes("//@ExtraArgs"))
                         args.Value = CommandLineOptions.RemoveSensitiveArguments(args.Value);
-                    using (var stream = new FileStream(backupName, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        backup.Save(stream);
-                    File.SetAttributes(backupName, File.GetAttributes(backupName) & ~FileAttributes.ReadOnly);
+                    SharedFile.WriteAtomically(backupName, backup.Save, overwrite: false);
 
                     // limit last count saves
                     var backupPattern = new System.Text.RegularExpressions.Regex(

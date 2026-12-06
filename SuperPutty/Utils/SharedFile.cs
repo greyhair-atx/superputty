@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using log4net;
 using Microsoft.Win32.SafeHandles;
 
 namespace SuperPutty.Utils
@@ -13,6 +14,8 @@ namespace SuperPutty.Utils
     // All participants lock the canonical destination, never a staging filename.
     internal static class SharedFile
     {
+        private static readonly ILog Log = LogManager.GetLogger(typeof(SharedFile));
+
         internal sealed class ChangedException : IOException
         {
             internal ChangedException(string path) : base("The file changed in another instance. Reload it before saving (restart SuperPuTTY for preferences): " + path) { }
@@ -153,6 +156,28 @@ namespace SuperPutty.Utils
         }
 
         private static string Format(byte[] hash) { return BitConverter.ToString(hash).Replace("-", ""); }
+
+        internal static void WriteAtomically(string path, Action<Stream> serialize, bool overwrite)
+        {
+            path = Path.GetFullPath(path);
+            string temporary = Path.Combine(Path.GetDirectoryName(path), "." + Guid.NewGuid().ToString("N") + ".tmp");
+            using (Lock(path))
+            using (var previous = overwrite ? OpenOptional(path) : null)
+            {
+                var identity = previous == null ? default(FileIdentity) : Identity(previous);
+                try
+                {
+                    WriteStaged(temporary, serialize);
+                    PublishVerified(temporary, path, null, previous == null, identity);
+                }
+                finally
+                {
+                    try { File.Delete(temporary); }
+                    catch (IOException ex) { Log.Warn("Could not remove a temporary file", ex); }
+                    catch (UnauthorizedAccessException ex) { Log.Warn("Could not remove a temporary file", ex); }
+                }
+            }
+        }
 
         internal static string WriteStaged(string path, Action<Stream> serialize, int maximumBytes = Int32.MaxValue)
         {

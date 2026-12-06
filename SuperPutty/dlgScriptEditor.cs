@@ -22,6 +22,8 @@
 using System;
 using System.Windows.Forms;
 using System.IO;
+using System.Text;
+using SuperPutty.Utils;
 
 namespace SuperPutty
 {
@@ -74,9 +76,17 @@ namespace SuperPutty
             DialogResult dlgResult = this.saveFileDialog1.ShowDialog();
             if(dlgResult == DialogResult.OK)
             {
-                TryScriptFileOperation("save", () =>
-                    File.WriteAllText(this.saveFileDialog1.FileName, textBoxSript.Text));
+                SaveScript(this.saveFileDialog1.FileName);
             }
+        }
+
+        internal bool SaveScript(string path)
+        {
+            return TryScriptFileOperation("save", () => SharedFile.WriteAtomically(path, stream =>
+            {
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(false, true), 1024, true))
+                    writer.Write(textBoxSript.Text);
+            }, overwrite: true));
         }
 
         internal bool TryScriptFileOperation(string operation, Action action)

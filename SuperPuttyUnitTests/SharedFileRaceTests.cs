@@ -216,6 +216,37 @@ namespace SuperPuttyUnitTests
             Assert.AreEqual(SharedFile.Revision(path), revision);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InterruptedAtomicWriteDoesNotPublishPartialContents(bool destinationExists)
+        {
+            string path = PathFor("destination.txt");
+            if (destinationExists) File.WriteAllText(path, "original");
+
+            Assert.Throws<IOException>(() => SharedFile.WriteAtomically(path, stream =>
+            {
+                stream.WriteByte(42);
+                throw new IOException("Write interrupted.");
+            }, overwrite: destinationExists));
+
+            Assert.AreEqual(destinationExists, File.Exists(path));
+            if (destinationExists) Assert.AreEqual("original", File.ReadAllText(path));
+            Assert.IsEmpty(Directory.GetFiles(directory, "*.tmp"));
+        }
+
+        [Test]
+        public void AtomicCreatePreservesAFileThatAlreadyExists()
+        {
+            string path = PathFor("backup.xml");
+            File.WriteAllText(path, "original");
+
+            Assert.Throws<SharedFile.ChangedException>(() =>
+                SharedFile.WriteAtomically(path, stream => stream.WriteByte(42), overwrite: false));
+
+            Assert.AreEqual("original", File.ReadAllText(path));
+            Assert.IsEmpty(Directory.GetFiles(directory, "*.tmp"));
+        }
+
         [Test]
         public void NestedRetryDoesNotRestartAnExpiredOperationDeadline()
         {

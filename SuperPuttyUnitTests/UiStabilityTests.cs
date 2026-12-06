@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -151,10 +152,38 @@ namespace SuperPuttyUnitTests
                 Assert.IsFalse(editor.TryScriptFileOperation("load", () => text.AppendText(File.ReadAllText(missing))));
                 StringAssert.Contains("Unable to load", editor.Error);
                 Assert.AreEqual("unsaved commands", text.Text);
-                Assert.IsFalse(editor.TryScriptFileOperation("save", () => File.WriteAllText(Path.GetTempPath(), text.Text)));
+                Assert.IsFalse(editor.SaveScript(missing));
                 StringAssert.Contains("Unable to save", editor.Error);
                 Assert.AreEqual("unsaved commands", text.Text);
             }
+        }
+
+        [Test]
+        public void ScriptSaveCreatesAndReplacesUtf8File()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "SuperPutty-Script-" + Guid.NewGuid().ToString("N") + ".txt");
+            try
+            {
+                using (var editor = new ScriptEditor())
+                {
+                    var text = (TextBox)typeof(dlgScriptEditor).GetField("textBoxSript", PrivateInstance).GetValue(editor);
+                    text.Text = "echo \u03bb original";
+                    Assert.IsTrue(editor.SaveScript(path), editor.Error);
+                    CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(text.Text), File.ReadAllBytes(path));
+
+                    text.Text = "echo \u03bb";
+                    using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        Assert.IsFalse(editor.SaveScript(path));
+                        Assert.AreEqual("echo \u03bb original", File.ReadAllText(path));
+                        Assert.AreEqual("echo \u03bb", text.Text);
+                    }
+
+                    Assert.IsTrue(editor.SaveScript(path), editor.Error);
+                    CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(text.Text), File.ReadAllBytes(path));
+                }
+            }
+            finally { File.Delete(path); }
         }
     }
 }
