@@ -503,7 +503,6 @@ namespace SuperPutty
             // optionsToolStripMenuItem
             // 
             this.optionsToolStripMenuItem.Name = "optionsToolStripMenuItem";
-            this.optionsToolStripMenuItem.ShortcutKeys = System.Windows.Forms.Keys.F2;
             this.optionsToolStripMenuItem.Size = new System.Drawing.Size(269, 22);
             this.optionsToolStripMenuItem.Text = dlgFindPutty.AdvancedOptionsTitle;
             this.optionsToolStripMenuItem.Click += new System.EventHandler(this.optionsToolStripMenuItem_Click);

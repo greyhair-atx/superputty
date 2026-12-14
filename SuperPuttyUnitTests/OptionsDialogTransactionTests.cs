@@ -301,6 +301,67 @@ namespace SuperPuttyUnitTests
         }
 
         [Test]
+        public void F2FollowsTheKeyboardShortcutsSettingAtStartupAndAfterApplyingOptions()
+        {
+            var settings = App.Settings;
+            settings.EnableKeyboadShortcuts = false;
+            settings.Action_Options_Shortcut = Keys.F2;
+            settings.Action_OpenSession_Shortcut = Keys.F6;
+            settings.Action_SwitchSession_Shortcut = Keys.F7;
+            settings.ExitConfirmation = false;
+
+            using (var form = new frmSuperPutty())
+            {
+                var formType = typeof(frmSuperPutty);
+                var layoutChanging = (EventHandler<LayoutChangedEventArgs>)formType.GetMethod("SuperPuTTY_LayoutChanging", PrivateInstance)
+                    .CreateDelegate(typeof(EventHandler<LayoutChangedEventArgs>), form);
+                try
+                {
+                    form.ReleaseKeyboardHook();
+                    var optionsItem = Field<ToolStripMenuItem>(form, "optionsToolStripMenuItem");
+                    var openItem = Field<ToolStripMenuItem>(form, "openSessionToolStripMenuItem");
+                    var switchItem = Field<ToolStripMenuItem>(form, "switchSessionToolStripMenuItem");
+                    var applySettings = formType.GetMethod("ApplySettings", PrivateInstance);
+                    var optionsClick = formType.GetMethod("optionsToolStripMenuItem_Click", PrivateInstance);
+                    var processKey = typeof(ToolStripMenuItem).GetMethod("ProcessCmdKey", PrivateInstance);
+                    var message = Message.Create(form.Handle, NativeMethods.WM_KEYDOWN, (IntPtr)Keys.F2, IntPtr.Zero);
+                    bool F2Handled() => (bool)processKey.Invoke(optionsItem, new object[] { message, Keys.F2 });
+
+                    // Observe the command without opening the modal Options dialog.
+                    optionsItem.Click -= (EventHandler)optionsClick.CreateDelegate(typeof(EventHandler), form);
+                    int clicks = 0;
+                    optionsItem.Click += delegate { clicks++; };
+
+                    Assert.That(F2Handled(), Is.False, "F2 should pass through on startup with shortcuts disabled.");
+                    Assert.That(clicks, Is.Zero);
+
+                    settings.EnableKeyboadShortcuts = true;
+                    applySettings.Invoke(form, null);
+                    Assert.That(F2Handled(), Is.True);
+                    Assert.That(clicks, Is.EqualTo(1));
+                    Assert.That(openItem.ShortcutKeys, Is.EqualTo(Keys.F6));
+                    Assert.That(switchItem.ShortcutKeys, Is.EqualTo(Keys.F7));
+
+                    settings.EnableKeyboadShortcuts = false;
+                    applySettings.Invoke(form, null);
+                    Assert.That(F2Handled(), Is.False);
+                    Assert.That(clicks, Is.EqualTo(1));
+                    Assert.That(openItem.ShortcutKeys, Is.EqualTo(Keys.None));
+                    Assert.That(switchItem.ShortcutKeys, Is.EqualTo(Keys.None));
+
+                    optionsItem.PerformClick();
+                    Assert.That(clicks, Is.EqualTo(2));
+                    Assert.That(settings.Action_Options_Shortcut, Is.EqualTo(Keys.F2));
+                }
+                finally
+                {
+                    App.LayoutChanging -= layoutChanging;
+                    form.Close();
+                }
+            }
+        }
+
+        [Test]
         public void FirstRunAcceptsAnUnchangedFolderBeforeTheFirstSessionSave()
         {
             App.AcceptCatalog(new App.PreparedCatalog { Path = null, Storage = new SessionStorage(),
@@ -322,9 +383,9 @@ namespace SuperPuttyUnitTests
             }
         }
 
-        private static T Field<T>(dlgFindPutty dialog, string name)
+        private static T Field<T>(Form form, string name)
         {
-            return (T)typeof(dlgFindPutty).GetField(name, PrivateInstance).GetValue(dialog);
+            return (T)form.GetType().GetField(name, PrivateInstance).GetValue(form);
         }
 
         private static void PumpUntil(Func<bool> completed, int timeoutMilliseconds)

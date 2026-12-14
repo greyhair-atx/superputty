@@ -2338,12 +2338,15 @@ namespace SuperPutty
 
         void UpdateShortcutsFromSettings()
         {
-            // remove old
+            // Clear both the keyboard hook bindings and the WinForms menu bindings.
             this.shortcuts.Clear();
             this.fullScreenToolStripMenuItem.ShortcutKeys = Keys.None;
             this.optionsToolStripMenuItem.ShortcutKeys = Keys.None;
+            this.openSessionToolStripMenuItem.ShortcutKeys = Keys.None;
+            this.switchSessionToolStripMenuItem.ShortcutKeys = Keys.None;
 
-            // reload new definitions
+            if (!SuperPuTTY.Settings.EnableKeyboadShortcuts) return;
+
             foreach (KeyboardShortcut ks in SuperPuTTY.Settings.LoadShortcuts())
             {
                 try
