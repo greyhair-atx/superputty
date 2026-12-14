@@ -12,6 +12,7 @@ namespace SuperPutty.Utils
         private Func<bool> tryFocus;
         private Action failed;
         private int remaining;
+        private int retryInterval;
         private int generation;
 
         internal ChildFocusRetry()
@@ -26,8 +27,9 @@ namespace SuperPutty.Utils
             this.tryFocus = tryFocus;
             this.failed = failed;
             remaining = Math.Max(1, attempts);
-            timer.Interval = Math.Max(1, intervalMs);
-            Attempt();
+            retryInterval = Math.Max(1, intervalMs);
+            timer.Interval = 1;
+            timer.Start();
         }
 
         private void Attempt()
@@ -44,7 +46,11 @@ namespace SuperPutty.Utils
                 Stop();
                 report?.Invoke();
             }
-            else timer.Start();
+            else
+            {
+                timer.Interval = retryInterval;
+                timer.Start();
+            }
         }
 
         internal void Stop()

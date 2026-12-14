@@ -63,6 +63,29 @@ namespace SuperPutty.Data
 
         #region Utils
 
+        internal static bool CanAssign(Keys keyData)
+        {
+            Keys key = keyData & Keys.KeyCode;
+            switch (key)
+            {
+                case Keys.None:
+                case Keys.ControlKey:
+                case Keys.LControlKey:
+                case Keys.RControlKey:
+                case Keys.ShiftKey:
+                case Keys.LShiftKey:
+                case Keys.RShiftKey:
+                case Keys.Menu:
+                case Keys.LMenu:
+                case Keys.RMenu:
+                case Keys.LWin:
+                case Keys.RWin:
+                    return false;
+                default:
+                    return (keyData & (Keys.Control | Keys.Alt)) != 0 || (key >= Keys.F1 && key <= Keys.F24);
+            }
+        }
+
         public static KeyboardShortcut FromKeys(Keys keys)
         {
             KeyboardShortcut ks = new KeyboardShortcut();

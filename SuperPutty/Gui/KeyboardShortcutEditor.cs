@@ -39,7 +39,7 @@ namespace SuperPutty.Gui
             this.Text = string.Format("Edit Shortcut - {0}", shortcut.Name);
             this.KeyboardShortcut.Key = shortcut.Key;
             this.KeyboardShortcut.Modifiers = shortcut.Modifiers;
-            this.textBoxKeys.Text = this.KeyboardShortcut.ShortcutString;
+            UpdateShortcutDisplay();
 
             // show dialog
             DialogResult result = ShowDialog(parent);
@@ -58,7 +58,7 @@ namespace SuperPutty.Gui
             this.KeyboardShortcut.Key = e.KeyCode;
             this.KeyboardShortcut.Modifiers = e.Modifiers;
 
-            this.textBoxKeys.Text = this.KeyboardShortcut.ShortcutString;
+            UpdateShortcutDisplay();
             e.Handled = true;
             e.SuppressKeyPress = true;
         }
@@ -75,9 +75,15 @@ namespace SuperPutty.Gui
 
         private void buttonClear_Click(object sender, EventArgs e)
         {
-            this.KeyboardShortcut.Key = Keys.None;
-            this.KeyboardShortcut.Modifiers = Keys.None;
-            this.textBoxKeys.Text = this.KeyboardShortcut.ShortcutString;
+            this.KeyboardShortcut.Clear();
+            UpdateShortcutDisplay();
+        }
+
+        private void UpdateShortcutDisplay()
+        {
+            textBoxKeys.Text = KeyboardShortcut.ShortcutString;
+            Keys keys = KeyboardShortcut.Key | KeyboardShortcut.Modifiers;
+            buttonOK.Enabled = keys == Keys.None || KeyboardShortcut.CanAssign(keys);
         }
 
 

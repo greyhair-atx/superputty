@@ -22,14 +22,14 @@ namespace SuperPuttyUnitTests
         }
 
         [Test]
-        public void FirstAttemptReturnsImmediatelyAndRetriesOnTheMessageLoop()
+        public void AllFocusAttemptsRunOnTheMessageLoop()
         {
             using (var retry = new ChildFocusRetry())
             {
                 int attempts = 0;
                 bool failed = false;
                 retry.Request(() => true, () => { attempts++; return false; }, () => failed = true, 3, 1);
-                Assert.AreEqual(1, attempts);
+                Assert.AreEqual(0, attempts);
                 Assert.IsFalse(failed);
                 PumpUntil(() => failed);
                 Assert.AreEqual(3, attempts);
@@ -47,7 +47,7 @@ namespace SuperPuttyUnitTests
                     () => { attempts++; return false; }, () => failed = true, 3, 1);
                 active = false;
                 PumpUntil(() => checkedInactive);
-                Assert.AreEqual(1, attempts);
+                Assert.AreEqual(0, attempts);
                 Assert.IsFalse(failed);
             }
         }
@@ -62,7 +62,7 @@ namespace SuperPuttyUnitTests
                 retry.Request(() => true, () => { oldAttempts++; return false; }, () => Assert.Fail("Stale request failed"), 3, 1);
                 retry.Request(() => true, () => { newAttempts++; return false; }, () => finished = true, 2, 1);
                 PumpUntil(() => finished);
-                Assert.AreEqual(1, oldAttempts);
+                Assert.AreEqual(0, oldAttempts);
                 Assert.AreEqual(2, newAttempts);
             }
         }
@@ -71,8 +71,10 @@ namespace SuperPuttyUnitTests
         public void DisposingDuringFocusDoesNotScheduleAnotherAttempt()
         {
             var retry = new ChildFocusRetry();
-            Assert.DoesNotThrow(() => retry.Request(() => true, () => { retry.Dispose(); return false; },
-                () => Assert.Fail("Disposed request failed"), 3, 1));
+            bool disposed = false;
+            retry.Request(() => true, () => { retry.Dispose(); disposed = true; return false; },
+                () => Assert.Fail("Disposed request failed"), 3, 1);
+            Assert.DoesNotThrow(() => PumpUntil(() => disposed));
         }
     }
 }

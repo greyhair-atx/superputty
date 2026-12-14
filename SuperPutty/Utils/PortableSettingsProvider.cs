@@ -322,7 +322,7 @@ namespace SuperPutty.Utils
             return recovered;
         }
 
-        private static XmlDocument ReadSettingsDocument(Stream stream)
+        internal static XmlDocument ReadSettingsDocument(Stream stream)
         {
             var document = new XmlDocument { XmlResolver = null };
             var readerSettings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
@@ -332,6 +332,36 @@ namespace SuperPutty.Utils
                 document.DocumentElement.NamespaceURI.Length != 0)
                 throw new XmlException("Application preferences must have a Settings root element without a namespace.");
             return document;
+        }
+
+        internal XmlDocument CreateWorkspaceSnapshot(ApplicationSettingsBase settings)
+        {
+            var document = CreateSettingsDocument();
+            foreach (SettingsProperty property in settings.Properties)
+            {
+                var value = new SettingsPropertyValue(property) { PropertyValue = settings[property.Name] };
+                var element = document.CreateElement(property.Name);
+                element.InnerText = value.SerializedValue?.ToString() ?? String.Empty;
+                document.DocumentElement.AppendChild(element);
+            }
+            return document;
+        }
+
+        internal static void RebaseWorkspaceSettings(XmlDocument document, string workspace)
+        {
+            XmlElement root = document.DocumentElement;
+            XmlElement folder = root["SettingsFolder"] ?? (XmlElement)root.AppendChild(document.CreateElement("SettingsFolder"));
+            folder.InnerText = workspace;
+
+            if (ForceRoamingSettings || String.IsNullOrEmpty(GetHostName()) || Char.IsDigit(GetHostName()[0])) return;
+            XmlElement machine = root[GetHostName()] ?? (XmlElement)root.AppendChild(document.CreateElement(GetHostName()));
+            var portable = root.ChildNodes.OfType<XmlElement>().Where(element => element != machine &&
+                !element.ChildNodes.OfType<XmlElement>().Any());
+            foreach (XmlElement setting in portable)
+            {
+                if (machine[setting.Name] is XmlElement previous) machine.RemoveChild(previous);
+                machine.AppendChild(setting.CloneNode(true));
+            }
         }
 
         private static XmlDocument CreateSettingsDocument()

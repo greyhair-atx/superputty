@@ -205,6 +205,8 @@ namespace SuperPutty
         {
             if (!startup.TrySetResult(null)) return;
             startupTimer.Stop();
+            if (DockPanel?.ActiveContent == this && (ContainsFocus || NativeMethods.HasKeyboardFocus(DockPanel.Handle)))
+                SetFocusToChildApplication("ClientCaptured");
             if (ReportOpened) SuperPuTTY.ReportStatus("Opened session {0} [{1}]", Session.SessionId, Session.Proto);
             if (!String.IsNullOrWhiteSpace(Session.SPSLFileName))
                 SuperPuTTY.StartSessionScript(this, Session.SPSLFileName);
@@ -378,9 +380,11 @@ namespace SuperPutty
             finally { closeWithoutConfirmation = false; }
         }
 
+        internal bool CanRestartSession => SupportsPuttyRestart(Session.Proto) && AppPanel?.ExternalProcessCaptured == true;
+
         internal bool RestartSession()
         {
-            if (!SupportsPuttyRestart(Session.Proto) || AppPanel?.ExternalProcessCaptured != true)
+            if (!CanRestartSession)
                 return false;
             puTTYMenuTSMI_Click(restartSessionToolStripMenuItem, EventArgs.Empty);
             return true;
@@ -482,11 +486,12 @@ namespace SuperPutty
                 catch (InvalidOperationException) { }
                 return;
             }
+            var client = AppPanel;
             focusRetry.Request(
-                () => !IsDisposed && !Disposing && Visible && AppPanel?.ExternalProcessCaptured == true &&
+                () => !IsDisposed && !Disposing && Visible && Enabled && ReferenceEquals(client, AppPanel) && client?.ExternalProcessCaptured == true &&
                     (DockPanel == null || DockPanel.ActiveContent == this) &&
                     (SuperPuTTY.MainForm == null || SuperPuTTY.MainForm.IsForegroundWindow(true)),
-                () => NativeMethods.GetForegroundWindow() == AppPanel.AppWindowHandle || AppPanel.ReFocusPuTTY(caller),
+                () => NativeMethods.HasKeyboardFocus(client.AppWindowHandle) || client.ReFocusPuTTY(caller),
                 () => Log.WarnFormat("Unable to SetFocusToChildApplication, {0}", Text),
                 RefocusAttempts, RefocusIntervalMs);
         }

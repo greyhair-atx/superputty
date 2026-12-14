@@ -159,6 +159,7 @@ namespace SuperPutty.Utils
 
         internal static void WriteAtomically(string path, Action<Stream> serialize, bool overwrite)
         {
+            if (serialize == null) throw new ArgumentNullException(nameof(serialize));
             path = Path.GetFullPath(path);
             string temporary = Path.Combine(Path.GetDirectoryName(path), "." + Guid.NewGuid().ToString("N") + ".tmp");
             using (Lock(path))
@@ -167,7 +168,12 @@ namespace SuperPutty.Utils
                 var identity = previous == null ? default(FileIdentity) : Identity(previous);
                 try
                 {
-                    WriteStaged(temporary, serialize);
+                    using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        serialize(output);
+                        if (output.Length > Int32.MaxValue) throw new InvalidDataException("The file exceeds its supported size limit.");
+                        output.Flush(true);
+                    }
                     PublishVerified(temporary, path, null, previous == null, identity);
                 }
                 finally

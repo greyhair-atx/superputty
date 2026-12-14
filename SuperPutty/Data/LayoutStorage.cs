@@ -40,7 +40,7 @@ namespace SuperPutty.Data
             return ValidateContent(SharedFile.Capture(path, MaximumLayoutBytes, out version), validateLayout, protectApplicationData);
         }
 
-        private static byte[] ValidateContent(byte[] content, Action<byte[]> validateLayout, bool protectApplicationData = false)
+        internal static byte[] ValidateContent(byte[] content, Action<byte[]> validateLayout, bool protectApplicationData = false)
         {
             try
             {
@@ -93,7 +93,7 @@ namespace SuperPutty.Data
                     if (singletonNames.Contains(name) && !seenSingletons.Add(name))
                         throw new InvalidDataException("A singleton tool window appears more than once in the layout.");
                 }
-                validateLayout(content);
+                validateLayout?.Invoke(content);
                 return content;
             }
             catch (Exception ex) when (ex is XmlException || ex is ArgumentException || ex is InvalidOperationException ||

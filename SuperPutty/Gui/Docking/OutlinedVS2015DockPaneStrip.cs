@@ -116,7 +116,7 @@ namespace SuperPutty.Gui.Docking
         private const int _DocumentTabGapLeft = 0;//3;
         private const int _DocumentTabGapRight = 0;//3;
         private const int _DocumentIconGapBottom = 2;//2;
-        private const int _DocumentIconGapLeft = 6;
+        private const int _DocumentIconGapLeft = 4;
         private const int _DocumentIconGapRight = 0;
         private const int _DocumentIconHeight = 16;
         private const int _DocumentIconWidth = 16;
@@ -870,22 +870,16 @@ namespace SuperPutty.Gui.Docking
                 + ToolWindowImageGapRight + ToolWindowTextGapRight;
         }
 
-        private const int TAB_CLOSE_BUTTON_WIDTH = 30;
-
         private int GetMaxTabWidth_Document(int index)
         {
             IDockContent content = Tabs[index].Content;
-            int height = GetTabRectangle_Document(index).Height;
-            Size sizeText = TextRenderer.MeasureText(content.DockHandler.TabText, BoldFont, new Size(DocumentTabMaxWidth, height), DocumentTextFormat);
+            Rectangle tabBounds = GetTabRectangle_Document(index);
+            Size sizeText = TextRenderer.MeasureText(content.DockHandler.TabText, BoldFont,
+                new Size(DocumentTabMaxWidth, tabBounds.Height), DocumentTextFormat);
 
-            int width;
-            if (DockPane.DockPanel.ShowDocumentIcon)
-                width = sizeText.Width + DocumentIconWidth + DocumentIconGapLeft + DocumentIconGapRight + DocumentTextGapRight;
-            else
-                width = sizeText.Width + DocumentIconGapLeft + DocumentTextGapRight;
-
-            width += TAB_CLOSE_BUTTON_WIDTH;
-            return width;
+            int iconWidth = DockPane.DockPanel.ShowDocumentIcon ? DocumentIconWidth + DocumentIconGapRight : 0;
+            int closeWidth = tabBounds.Right - GetCloseButtonRect(tabBounds).Left;
+            return sizeText.Width + DocumentIconGapLeft + iconWidth + DocumentTextGapRight + closeWidth;
         }
 
         private void DrawTabStrip(Graphics g)
@@ -1214,11 +1208,9 @@ namespace SuperPutty.Gui.Docking
             {
                 rectText.X += rectIcon.Width + DocumentIconGapRight;
                 rectText.Y = rect.Y;
-                rectText.Width = rect.Width - rectIcon.Width - DocumentIconGapLeft - DocumentIconGapRight - DocumentTextGapRight - rectCloseButton.Width;
                 rectText.Height = rect.Height;
             }
-            else
-                rectText.Width = rect.Width - DocumentIconGapLeft - DocumentTextGapRight - rectCloseButton.Width;
+            rectText.Width = Math.Max(0, rectCloseButton.Left - rectText.Left - DocumentTextGapRight);
 
             Rectangle rectTab = DrawHelper.RtlTransform(this, rect);
             Rectangle rectBack = DrawHelper.RtlTransform(this, rect);
@@ -1227,6 +1219,7 @@ namespace SuperPutty.Gui.Docking
 
             rectText = DrawHelper.RtlTransform(this, rectText);
             rectIcon = DrawHelper.RtlTransform(this, rectIcon);
+            rectCloseButton = DrawHelper.RtlTransform(this, rectCloseButton);
 
             Color activeColor = DockPane.DockPanel.Theme.ColorPalette.TabSelectedActive.Background;
             Color lostFocusColor = DockPane.DockPanel.Theme.ColorPalette.TabSelectedInactive.Background;
@@ -1390,7 +1383,7 @@ namespace SuperPutty.Gui.Docking
 
                 var mousePos = e.Location;
                 var tabRect = GetTabRectangle(index);
-                var closeButtonRect = GetCloseButtonRect(tabRect);
+                var closeButtonRect = GetCloseButtonBounds(tabRect);
                 var mouseRect = new Rectangle(mousePos, new Size(1, 1));
                 buttonUpdate = SetActiveClose(closeButtonRect.IntersectsWith(mouseRect) ? closeButtonRect : Rectangle.Empty);
             }
@@ -1429,9 +1422,12 @@ namespace SuperPutty.Gui.Docking
             // Hover state can be stale after resizing, overflow changes or an
             // interrupted mouse event. The click must use current tab geometry.
             var tabRect = GetTabRectangle(index);
-            if (tabRect.Contains(mousePos) && GetCloseButtonRect(tabRect).Contains(mousePos))
+            if (DrawHelper.RtlTransform(this, tabRect).Contains(mousePos) &&
+                GetCloseButtonBounds(tabRect).Contains(mousePos))
                 TryCloseTab(index);
         }
+
+        private Rectangle GetCloseButtonBounds(Rectangle tab) => DrawHelper.RtlTransform(this, GetCloseButtonRect(tab));
 
         private Rectangle GetCloseButtonRect(Rectangle rectTab)
         {
@@ -1441,7 +1437,7 @@ namespace SuperPutty.Gui.Docking
             }
 
             const int gap = 3;
-            var imageSize = PatchController.EnableHighDpi == true ? rectTab.Height - gap * 2 : 15;
+            var imageSize = PatchController.EnableHighDpi == true ? Math.Max(0, rectTab.Height - gap * 2) : 15;
             return new Rectangle(rectTab.X + rectTab.Width - imageSize - gap - 1, rectTab.Y + gap, imageSize, imageSize);
         }
 
@@ -1588,7 +1584,7 @@ namespace SuperPutty.Gui.Docking
             if (IsDisposed || Disposing)
                 return -1;
             CalculateTabs();
-            if (!TabsRectangle.Contains(point))
+            if (!DrawHelper.RtlTransform(this, TabsRectangle).Contains(point))
                 return -1;
 
             foreach (Tab tab in Tabs)
@@ -1617,7 +1613,7 @@ namespace SuperPutty.Gui.Docking
             if (Appearance != DockPane.AppearanceStyle.Document)
                 return false;
             int index = HitTest(ptMouse);
-            return index >= 0 && GetCloseButtonRect(GetTabRectangle(index)).Contains(ptMouse);
+            return index >= 0 && GetCloseButtonBounds(GetTabRectangle(index)).Contains(ptMouse);
         }
 
         protected override Rectangle GetTabBounds(Tab tab)

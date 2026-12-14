@@ -47,7 +47,21 @@ Use **Cancel** to stop the operation and its console processes. Operations time 
 
 Under **Tools > SupperPuTTY CE GUI Options > Misc > Theme**, choose Light, Dark, Dark Modern, or System. Save and restart to apply the choice. Light is the default; Dark Modern uses a VS Code inspired palette and flat document tabs. System follows the Windows app preference at startup using the original Dark style. External terminal and remote desktop colors are configured in their own applications. Dark mode was contributed by [dustinreeves](https://github.com/dustinreeves).
 
+## Keyboard shortcuts
+
+Use **Tools > SupperPuTTY CE Advanced Options > Shortcuts** to bind a function key or a combination with **Ctrl** or **Alt**. Older bindings that use ordinary typing keys without these modifiers are ignored. Use **Clear** in the shortcut editor to remove a binding.
+
 ## Backups
+
+Use **File > Back Up Workspace** to save preferences, the loaded session catalog, the current window layout, named layouts, and remembered session docking positions to one `.spbackup` archive. The archive is a ZIP containing application data. Keep it private, and back up external files such as private keys, custom theme icons, and SPSL scripts separately.
+
+Use **File > Restore Workspace** to open an archive and review the file changes and session additions, updates, and removals. The preview also flags client and private-key paths that may need attention on the destination PC. **Cancel** leaves your workspace as it was. Close any other SuperPuTTY windows using the same settings folder before choosing **Restore and Close**.
+
+Select **Merge Sessions Only** to add sessions from the backup while preserving sessions already in the current catalog. When the same session path has different settings, the preview lists the changed fields and defaults to **Keep Current**. Choose **Use Backup** to replace that session or **Keep Both** to save the backup entry under the displayed copy path. The preview also shows alternate paths when an incoming session would occupy a current folder, or vice versa. **Merge and Close** applies the selected session changes to `Sessions.XML`. Catalogs with external session collections use full restore.
+
+If a layout fails validation, the preview shows the affected layout and still offers **Merge Sessions Only** for a valid session catalog. With **Auto Restore** selected, **Merge and Close** saves the current docking layout as part of the normal shutdown.
+
+Restore uses the current settings folder and leaves layouts that are absent from the archive in place. It saves the previous versions of the files it changes under **Workspace Backups** in that folder before writing. Reopen SuperPuTTY to load the restored workspace. To undo a restore, open its recovery archive through the same preview. Keep a copy of the recovery archive if a restore is interrupted.
 
 Close SuperPuTTY before making a manual backup. Copy at least:
 

@@ -3,12 +3,12 @@
 param([string]$Configuration='Debug',[string]$PuttyPath='C:/Program Files/PuTTY/putty.exe',
  [string]$ApplicationPath,[string]$ScreenshotPath,
  [ValidateSet('Light','Dark','Dark Modern','System')][string]$Theme='Light',
- [switch]$HideScrollbar,[switch]$InspectOnly)
+ [switch]$HideScrollbar,[switch]$InspectOnly,[switch]$ActivateWithMouse)
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
 $captureProfile=Join-Path ([IO.Path]::GetTempPath()) ('SuperPuttyThreeSessionTest-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $captureProfile|Out-Null
-[xml]$prefs='<Settings><SettingsFolder/><PuttyExe/><AutoUpdateCheck/><ExitConfirmation/><SingleInstanceMode/><DefaultLayoutName/><Theme/></Settings>'
+[xml]$prefs='<Settings><SettingsFolder/><PuttyExe/><AutoUpdateCheck/><ExitConfirmation/><SingleInstanceMode/><DefaultLayoutName/><Theme/><Action_RestartSession_Shortcut>A</Action_RestartSession_Shortcut></Settings>'
 $prefs.Settings.PuttyExe=$PuttyPath
 $prefs.Settings.SettingsFolder=[string]$captureProfile
 $prefs.Settings.AutoUpdateCheck='False';$prefs.Settings.ExitConfirmation='False';$prefs.Settings.SingleInstanceMode='False';$prefs.Settings.DefaultLayoutName='Default'
@@ -25,6 +25,13 @@ public static class LiveNative {
  [StructLayout(LayoutKind.Sequential)] public struct Rect{public int l,t,r,b;}
  [StructLayout(LayoutKind.Sequential)] public struct Point{public int x,y;}
  [StructLayout(LayoutKind.Sequential)] public struct Gui{public int size,flags;public IntPtr active,focus,capture,menu,move,caret;public Rect rect;}
+ [StructLayout(LayoutKind.Sequential)] private struct KeyboardInput{public ushort key,scan;public uint flags,time;public UIntPtr extra;}
+ [StructLayout(LayoutKind.Sequential)] private struct MouseInput{public int x,y;public uint data,flags,time;public UIntPtr extra;}
+ [StructLayout(LayoutKind.Explicit)] private struct InputData{
+  [FieldOffset(0)]public KeyboardInput keyboard;
+  [FieldOffset(0)]public MouseInput mouse;
+ }
+ [StructLayout(LayoutKind.Sequential)] private struct Input{public uint type;public InputData data;}
  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint t,ref Gui g);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr p);
  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int index);
@@ -39,6 +46,59 @@ public static class LiveNative {
  [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
  [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from,uint to,bool attach);
  [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
+ [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+ [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr h,System.Text.StringBuilder text,int max);
+ [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+ [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] private static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+ [DllImport("user32.dll",SetLastError=true)] private static extern uint SendInput(uint count,Input[] inputs,int size);
+ public static bool IsTestForeground(IntPtr host,IntPtr client){
+  IntPtr foreground=GetForegroundWindow();
+  return foreground==host || (client!=IntPtr.Zero && foreground==client) || GetAncestor(foreground,2)==host;
+ }
+ public static string DescribeForeground(){
+  var window=GetForegroundWindow();var name=new System.Text.StringBuilder(120);GetClassName(window,name,name.Capacity);
+  return window+" "+name+" root="+GetAncestor(window,2)+" parent="+GetAncestor(window,1);
+ }
+ public static void ClickTestCaption(IntPtr host){
+  Rect bounds; Point previous;
+  if(!GetWindowRect(host,out bounds)||!GetCursorPos(out previous))throw new InvalidOperationException("Cannot locate the test window or cursor.");
+  var point=new Point{x=bounds.l+(bounds.r-bounds.l)/2,y=bounds.t+12};
+  if(GetAncestor(WindowFromPoint(point),2)!=host)throw new InvalidOperationException("The test window caption is obscured.");
+  try{
+   if(!SetCursorPos(point.x,point.y)||GetAncestor(WindowFromPoint(point),2)!=host)throw new InvalidOperationException("Cannot position the cursor over the test window.");
+   mouse_event(2,0,0,0,UIntPtr.Zero);
+   mouse_event(4,0,0,0,UIntPtr.Zero);
+  }
+  finally{SetCursorPos(previous.x,previous.y);}
+ }
+ public static void TypeMarker(string marker){
+  var inputs=new Input[(marker.Length+1)*2];
+  for(int i=0;i<=marker.Length;i++){
+   ushort key=(ushort)(i==marker.Length ? 13 : marker[i]=='-' ? 0xBD : char.ToUpperInvariant(marker[i]));
+   inputs[i*2].type=inputs[i*2+1].type=1;
+   inputs[i*2].data.keyboard.key=inputs[i*2+1].data.keyboard.key=key;
+   inputs[i*2+1].data.keyboard.flags=2;
+  }
+  SendTestInput(inputs);
+ }
+ public static void SwitchTab(bool reverse){
+  ushort[] keys=reverse ? new ushort[]{0xA2,0xA0,9} : new ushort[]{0xA2,9};
+  var inputs=new Input[keys.Length*2];
+  for(int i=0;i<keys.Length;i++){
+   int up=inputs.Length-i-1;
+   inputs[i].type=inputs[up].type=1;
+   inputs[i].data.keyboard.key=inputs[up].data.keyboard.key=keys[i];
+   inputs[up].data.keyboard.flags=2;
+  }
+  SendTestInput(inputs);
+ }
+ private static void SendTestInput(Input[] inputs){
+  uint sent=SendInput((uint)inputs.Length,inputs,Marshal.SizeOf(typeof(Input)));
+  if(sent!=inputs.Length)throw new InvalidOperationException("SendInput delivered "+sent+" of "+inputs.Length+" test keystrokes. Windows error "+Marshal.GetLastWin32Error()+".");
+ }
+ public static Gui ForegroundState(){var g=new Gui();g.size=Marshal.SizeOf(g);GetGUIThreadInfo(0,ref g);return g;}
  public static void ActivateTestWindow(IntPtr h){
   uint current=GetCurrentThreadId(), foreground=GetWindowThreadProcessId(GetForegroundWindow(),IntPtr.Zero);
   bool attached=current!=foreground && AttachThreadInput(current,foreground,true);
@@ -66,6 +126,21 @@ function Assert-Frame($Panel){
 }
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $panels=@();$clients=@();$form=$null
+
+function Assert-TypedInput([int]$Index,[string]$Marker){
+ $window=(Get-AppPanel $panels[$Index]).AppWindowHandle
+ if(-not [LiveNative]::IsTestForeground($form.Handle,$window)){throw 'Cannot establish test-window foreground; typed-input test is inconclusive'}
+ if([LiveNative]::ForegroundState().focus -ne $window){throw 'The foreground input queue has not focused the selected PuTTY window'}
+ [LiveNative]::TypeMarker($Marker);Pump 300
+ $stream=$clients[$Index].GetStream();$received=''
+ $end=[DateTime]::UtcNow.AddSeconds(2)
+ while(-not $received.Contains($Marker) -and [DateTime]::UtcNow -lt $end){
+  if($stream.DataAvailable){$buffer=New-Object byte[] 4096;$count=$stream.Read($buffer,0,$buffer.Length);$received += [Text.Encoding]::ASCII.GetString($buffer,0,$count)}
+  Pump 20
+ }
+ if(-not $received.Contains($Marker)){throw "Typed input did not reach the selected session $Index."}
+ for($other=0;$other -lt $clients.Count;$other++){if($other -ne $Index -and $clients[$other].Available -gt 0){throw 'Typed input reached an unselected session'}}
+}
 $profileName='SPCEFrameTest'+[guid]::NewGuid().ToString('N')
 $profileKey='Software\SimonTatham\PuTTY\Sessions\'+$profileName
 try{
@@ -113,28 +188,29 @@ try{
   Pump 500;Assert-Frame (Get-AppPanel $panels[2])
  }
  foreach($index in @(0,1,2,0,2,1,0)){
-  # SendKeys targets the desktop foreground window, not a background GUI thread's focus.
+  # Test keystrokes target the desktop foreground input queue.
   $form.TopMost=$true;$form.Activate();[LiveNative]::ActivateTestWindow($form.Handle);Pump 100
+  if($ActivateWithMouse -and -not [LiveNative]::IsTestForeground($form.Handle,[IntPtr]::Zero)){
+   [LiveNative]::ClickTestCaption($form.Handle);Pump 200
+  }
+  "Before selecting tab $index, foreground=$([LiveNative]::DescribeForeground()) tabWindows=$(($panels | ForEach-Object { (Get-AppPanel $_).AppWindowHandle }) -join ',')"
   $p=$panels[$index];[void][SuperPutty.ctlPuttyPanel].GetMethod('Show',[Type[]]@()).Invoke($p,@());Pump 250
   $h=([SuperPutty.ctlPuttyPanel].GetProperty('AppPanel').GetValue($p,$null)).AppWindowHandle;$g=[LiveNative]::State($h)
   $style=[LiveNative]::GetWindowLong($h,-16)
-  "tab=$index handle=$h active=$($g.active) focus=$($g.focus) foreground=$([LiveNative]::GetForegroundWindow()) style=$($style.ToString('X8'))"
+  $foregroundState=[LiveNative]::ForegroundState()
+  "tab=$index handle=$h active=$($g.active) focus=$($g.focus) foreground=$([LiveNative]::DescribeForeground()) host=$($form.Handle) foregroundFocus=$($foregroundState.focus) style=$($style.ToString('X8'))"
   if(-not $InspectOnly -and ($g.focus -ne $h -or $g.active -ne $h)){throw 'PuTTY is not both active and focused'}
   if(-not $InspectOnly){
    Assert-Frame (Get-AppPanel $p)
-   $marker="focus-test-$index"
-   $foreground=[LiveNative]::GetForegroundWindow()
-   if($foreground -ne $form.Handle -and $foreground -ne $h){throw 'Cannot establish test-window foreground; typed-input test is inconclusive'}
-   [Windows.Forms.SendKeys]::SendWait($marker+'{ENTER}');Pump 300
-   $stream=$clients[$index].GetStream();$received=''
-   $end=[DateTime]::UtcNow.AddSeconds(2)
-   while(-not $received.Contains($marker) -and [DateTime]::UtcNow -lt $end){
-    if($stream.DataAvailable){$buffer=New-Object byte[] 4096;$count=$stream.Read($buffer,0,$buffer.Length);$received += [Text.Encoding]::ASCII.GetString($buffer,0,$count)}
-    Pump 20
-   }
-   if(-not $received.Contains($marker)){throw 'Typed input did not reach the selected session'}
-   for($other=0;$other -lt $clients.Count;$other++){if($other -ne $index -and $clients[$other].Available -gt 0){throw 'Typed input reached an unselected session'}}
+   Assert-TypedInput $index "tab-focus-$index"
   }
+ }
+ if(-not $InspectOnly){
+  [LiveNative]::SwitchTab($false);Pump 500
+  Assert-TypedInput 1 'tab-forward'
+  [LiveNative]::SwitchTab($true);Pump 500
+  Assert-TypedInput 0 'tab-backward'
+  'PASS: Ctrl+Tab and Ctrl+Shift+Tab switch the foreground input queue, including typing a formerly bound letter.'
  }
  if($ScreenshotPath){
   $capture=[Drawing.Bitmap]::new($form.Width,$form.Height)

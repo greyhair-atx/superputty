@@ -11,7 +11,7 @@ namespace SuperPutty.Data
 {
     internal sealed class SessionDockingHistory
     {
-        private const int MaximumBytes = 2 * 1024 * 1024;
+        internal const int MaximumBytes = 2 * 1024 * 1024;
         private static readonly ILog Log = LogManager.GetLogger(typeof(SessionDockingHistory));
         private readonly Dictionary<string, Workspace> workspaces =
             new Dictionary<string, Workspace>(StringComparer.OrdinalIgnoreCase);
@@ -63,6 +63,20 @@ namespace SuperPutty.Data
             }
         }
 
+        internal byte[] CreateSnapshot(string folder)
+        {
+            string path = Path.GetFullPath(FilePath(folder));
+            var positions = Read(path, out _);
+            Workspace workspace;
+            if (workspaces.TryGetValue(path, out workspace))
+                foreach (var change in workspace.Changes) positions[change.Key] = change.Value;
+            using (var stream = new MemoryStream())
+            {
+                Write(stream, positions);
+                return stream.ToArray();
+            }
+        }
+
         private Workspace GetWorkspace(string folder)
         {
             string path = Path.GetFullPath(FilePath(folder));
@@ -88,7 +102,12 @@ namespace SuperPutty.Data
             try { data = SharedFile.Capture(path, MaximumBytes, out version); }
             catch (FileNotFoundException) { return positions; }
             catch (DirectoryNotFoundException) { return positions; }
+            return ReadSnapshot(data);
+        }
 
+        internal static Dictionary<string, DockState> ReadSnapshot(byte[] data)
+        {
+            var positions = NewPositions();
             using (var reader = XmlReader.Create(new MemoryStream(data), new XmlReaderSettings
             {
                 CloseInput = true,
@@ -136,26 +155,28 @@ namespace SuperPutty.Data
                 string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    SharedFile.WriteStaged(temporary, stream =>
-                    {
-                        using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true }))
-                        {
-                            writer.WriteStartElement("SessionDocking");
-                            foreach (var position in positions)
-                            {
-                                writer.WriteStartElement("Session");
-                                writer.WriteAttributeString("id", position.Key);
-                                writer.WriteAttributeString("state", position.Value.ToString());
-                                writer.WriteEndElement();
-                            }
-                            writer.WriteEndElement();
-                        }
-                    }, MaximumBytes);
+                    SharedFile.WriteStaged(temporary, stream => Write(stream, positions), MaximumBytes);
                     SharedFile.PublishVersion(temporary, path, preserved, version);
                     if (preserved != null) Log.WarnFormat("Preserved damaged docking history at {0}.", preserved);
                 }
                 finally { if (File.Exists(temporary)) File.Delete(temporary); }
                 return positions;
+            }
+        }
+
+        private static void Write(Stream stream, Dictionary<string, DockState> positions)
+        {
+            using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true }))
+            {
+                writer.WriteStartElement("SessionDocking");
+                foreach (var position in positions)
+                {
+                    writer.WriteStartElement("Session");
+                    writer.WriteAttributeString("id", position.Key);
+                    writer.WriteAttributeString("state", position.Value.ToString());
+                    writer.WriteEndElement();
+                }
+                writer.WriteEndElement();
             }
         }
 

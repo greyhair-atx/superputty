@@ -22,6 +22,7 @@ namespace SuperPutty.Utils
         internal bool IsShiftDown { get { return isLeftShiftDown || isRightShiftDown; } }
         internal bool IsAltDown { get { return isLeftAltDown || isRightAltDown; } }
         internal bool IsWinDown { get { return isLeftWinDown || isRightWinDown; } }
+        internal bool IsAltGrDown => isRightAltDown && isLeftControlDown;
 
         internal void Update(Keys keyCode, bool isKeyDown)
         {

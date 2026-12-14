@@ -31,5 +31,6 @@
   <ItemGroup>
     <ProjectReference Include="..\SuperPutty\SuperPutty.csproj" />
     <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 </Project>

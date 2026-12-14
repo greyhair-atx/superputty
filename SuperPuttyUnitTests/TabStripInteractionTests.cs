@@ -71,6 +71,28 @@ namespace SuperPuttyUnitTests
 
         [TestCase(false)]
         [TestCase(true)]
+        public void RightToLeftTabUsesMirroredBoundsForHoverAndClose(bool modern)
+        {
+            using (var fixture = new TabFixture(modern, 1))
+            {
+                var document = fixture.Documents[0];
+                var strip = fixture.Strip;
+                strip.RightToLeft = RightToLeft.Yes;
+                strip.PaintNow();
+
+                Rectangle close = strip.CloseBounds(0);
+                var point = new Point(strip.ClientSize.Width - close.Right + close.Width / 2, close.Top + close.Height / 2);
+                var rightEdge = new Point(strip.ClientSize.Width - strip.TabArea.Left - 2, point.Y);
+                Assert.AreEqual(0, strip.ProbeHit(rightEdge));
+                strip.MoveAt(point);
+                Assert.That(strip.HoveredCloseBounds.Contains(point), Is.True);
+                strip.ClickAt(point);
+                Assert.That(document.IsDisposed, Is.True);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void TwoHundredTabsRemainSelectableAndClosedSlotsCanBeReused(bool modern)
         {
             using (var fixture = new TabFixture(modern, 200))
@@ -187,6 +209,8 @@ namespace SuperPuttyUnitTests
             internal TestStrip(DockPane pane) : base(pane) { }
             internal Rectangle TabArea { get { return (Rectangle)typeof(OutlinedVS2015DockPaneStrip)
                 .GetProperty("TabsRectangle", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(this, null); } }
+            internal Rectangle HoveredCloseBounds { get { return (Rectangle)typeof(OutlinedVS2015DockPaneStrip)
+                .GetProperty("ActiveClose", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(this, null); } }
             internal int ProbeHit(Point point) { return base.HitTest(point); }
             internal void MoveAt(Point point) { base.OnMouseMove(new MouseEventArgs(MouseButtons.None, 0, point.X, point.Y, 0)); }
             internal void ClickAt(Point point) { base.OnMouseClick(new MouseEventArgs(MouseButtons.Left, 1, point.X, point.Y, 0)); }

@@ -13,6 +13,21 @@ namespace SuperPuttyUnitTests
     [TestFixture]
     public class KeyboardShortcutsTets
     {
+        [TestCase(Keys.A, false)]
+        [TestCase(Keys.Shift | Keys.D1, false)]
+        [TestCase(Keys.Space, false)]
+        [TestCase(Keys.Enter, false)]
+        [TestCase(Keys.Tab, false)]
+        [TestCase(Keys.Back, false)]
+        [TestCase(Keys.Control | Keys.LControlKey, false)]
+        [TestCase(Keys.F11, true)]
+        [TestCase(Keys.Control | Keys.A, true)]
+        [TestCase(Keys.Alt | Keys.F4, true)]
+        public void TypingKeysRequireAControlOrAltModifier(Keys keys, bool allowed)
+        {
+            Assert.That(KeyboardShortcut.CanAssign(keys), Is.EqualTo(allowed));
+        }
+
         [Test]
         public void KeysToStringTest()
         {

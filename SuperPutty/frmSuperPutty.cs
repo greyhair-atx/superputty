@@ -187,6 +187,7 @@ namespace SuperPutty
 
             this.focusHelper = new ChildWindowFocusHelper(this);
             this.focusHelper.Start();
+            DockPanel.ActiveContentChanged += DockPanel_ActiveContentChanged;
 
             // Restore window location and size
             if (SuperPuTTY.Settings.RestoreWindowLocation)
@@ -357,6 +358,17 @@ namespace SuperPutty
             ReleaseKeyboardHook();
             //NativeMethods.UnhookWindowsHookEx(mHookID);
 
+            if (ShouldSaveWorkspaceOnClose) SaveWorkspaceOnClose(e.CloseReason);
+            DockPanel.ActiveContentChanged -= DockPanel_ActiveContentChanged;
+            this.focusHelper.Dispose();
+            if (workspaceRecoveryPath != null)
+                MessageBox.Show(this, "Workspace restored. Reopen SuperPuTTY to use it.\n\nRecovery archive:\n" + workspaceRecoveryPath,
+                    "Workspace Restored", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            base.OnFormClosed(e);
+        }
+
+        private void SaveWorkspaceOnClose(CloseReason reason)
+        {
             // save window size and location if not maximized or minimized
             if (SuperPuTTY.Settings.RestoreWindowLocation)// && this.WindowState != FormWindowState.Minimized)
             {
@@ -367,8 +379,8 @@ namespace SuperPutty
             // Persist docking geometry for the next run. Session documents are
             // deliberately ignored when this automatic layout is loaded.
             if (SuperPuTTY.Settings.DefaultLayoutName == LayoutData.AutoRestore &&
-                e.CloseReason != CloseReason.TaskManagerClosing &&
-                e.CloseReason != CloseReason.WindowsShutDown)
+                reason != CloseReason.TaskManagerClosing &&
+                reason != CloseReason.WindowsShutDown)
             {
                 try
                 {
@@ -391,15 +403,12 @@ namespace SuperPutty
                 catch (System.Configuration.ConfigurationErrorsException ex)
                 {
                     Log.Warn("Preferences were not saved while closing; the existing file was kept.", ex);
-                    if (e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing)
+                    if (reason != CloseReason.WindowsShutDown && reason != CloseReason.TaskManagerClosing)
                         MessageBox.Show(ex.Message, "Preferences Not Saved", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
 
-            this.focusHelper.Dispose();
             SessionDocking.Save();
-
-            base.OnFormClosed(e);
         }
 
         void frmSuperPutty_ResizeEnd(object sender, EventArgs e)
@@ -411,7 +420,12 @@ namespace SuperPutty
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (SuperPuTTY.IsSessionWriteInProgress)
+            if (workspaceRestoreTask != null && workspaceRecoveryPath == null)
+            {
+                e.Cancel = true;
+                return;
+            }
+            if (workspaceRecoveryPath == null && SuperPuTTY.IsSessionWriteInProgress)
             {
                 e.Cancel = true;
                 SuperPuTTY.ReportStatus("Wait for the session save to finish before closing SuperPuTTY.");
@@ -420,21 +434,28 @@ namespace SuperPutty
             SingleInstanceHelper.PauseReceiving();
             try
             {
-                base.OnFormClosing(e);
+                // The first close request ran the handlers before the restore started.
+                if (workspaceRecoveryPath == null) base.OnFormClosing(e);
                 // All confirmation and FormClosing handlers have had a chance to cancel.
+                if (!e.Cancel && pendingWorkspaceRestore != null && workspaceRecoveryPath == null)
+                {
+                    e.Cancel = true;
+                    workspaceRestoreTask = RestoreWorkspaceAndCloseAsync(pendingWorkspaceRestore);
+                }
                 IsShuttingDown = !e.Cancel;
                 updateChecks.OnClosing(e.Cancel);
                 if (IsShuttingDown)
                 {
                     sessionLoadCancellation?.Cancel();
-                    foreach (var document in DockPanel.Contents.OfType<ToolWindowDocument>())
-                        RememberSessionDocking(document);
+                    if (ShouldSaveWorkspaceOnClose)
+                        foreach (var document in DockPanel.Contents.OfType<ToolWindowDocument>())
+                            RememberSessionDocking(document);
                 }
             }
             finally
             {
-                if (e.Cancel) SingleInstanceHelper.ResumeReceiving();
-                else SingleInstanceHelper.StopReceiving();
+                if (!e.Cancel) SingleInstanceHelper.StopReceiving();
+                else if (workspaceRestoreTask == null) SingleInstanceHelper.ResumeReceiving();
             }
         }
 
@@ -451,7 +472,7 @@ namespace SuperPutty
 
         private void frmSuperPutty_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (SuperPuTTY.Settings.ExitConfirmation && !forceClose)
+            if (SuperPuTTY.Settings.ExitConfirmation && !forceClose && pendingWorkspaceRestore == null)
             {
                 if (MessageBox.Show("Exit SuperPuTTY Community Edition?", "Confirm Exit", MessageBoxButtons.OKCancel, MessageBoxIcon.Exclamation) == DialogResult.Cancel)
                 {
@@ -470,6 +491,11 @@ namespace SuperPutty
             FocusActiveDocument("ActiveDocumentChanged");
         }
 
+        private void DockPanel_ActiveContentChanged(object sender, EventArgs e)
+        {
+            (DockPanel.ActiveContent as ctlPuttyPanel)?.SetFocusToChildApplication("ActiveContentChanged");
+        }
+
         public void FocusActiveDocument(string caller)
         {
             if (this.DockPanel.ActiveDocument == null)
@@ -483,14 +509,10 @@ namespace SuperPutty
                 {
                     this.tabSwitcher.CurrentDocument = window;
 
-                    ctlPuttyPanel p = window as ctlPuttyPanel;
-                    if (p != null)
-                    {
-                        p.SetFocusToChildApplication(caller);
-                        this.UpdateWindowText(p.Text);
-                    }
+                    if (window is ctlPuttyPanel panel) this.UpdateWindowText(panel.Text);
                 }
             }
+            (DockPanel.ActiveContent as ctlPuttyPanel)?.SetFocusToChildApplication(caller);
         }
 
         private void frmSuperPutty_Activated(object sender, EventArgs e)
@@ -531,6 +553,8 @@ namespace SuperPutty
 
         private void fileToolStripMenuItem_DropDownOpening(object sender, EventArgs e)
         {
+            backUpWorkspaceToolStripMenuItem.Enabled = WorkspaceFileOperationAvailable && SuperPuTTY.IsSessionCatalogReady;
+            restoreWorkspaceToolStripMenuItem.Enabled = WorkspaceFileOperationAvailable;
             SessionData activeSession = GetDocumentSession(this.DockPanel.ActiveDocument as ToolWindowDocument);
             this.saveCurrentSessionToolStripMenuItem.Enabled =
                 SuperPuTTY.IsSessionCatalogReady && activeSession != null && String.IsNullOrEmpty(activeSession.ConsoleCommand);
@@ -2093,7 +2117,7 @@ namespace SuperPutty
         {
             return NativeCallbackGuard.Keyboard(nCode, wParam, lParam,
                 () => this.keyboardHook != null && this.keyboardHook.IsEnabled &&
-                    !IsDisposed && !Disposing && !IsShuttingDown,
+                    Enabled && !IsDisposed && !Disposing && !IsShuttingDown,
                 HandleKeyboardHook, (code, w, l) => NativeMethods.CallNextHookEx(KeyboardHookHandle, code, w, l),
                 failure =>
                 {
@@ -2124,6 +2148,15 @@ namespace SuperPutty
                 bool isShiftDown = keyboardHookState.IsShiftDown;
                 bool isAltDown = keyboardHookState.IsAltDown;
                 bool isWinDown = keyboardHookState.IsWinDown;
+                Keys shortcut = keys;
+                if (isControlDown) shortcut |= Keys.Control;
+                if (isShiftDown) shortcut |= Keys.Shift;
+                if (isAltDown) shortcut |= Keys.Alt;
+                bool isShortcut = isKeyDown && !isWinDown && !keyboardHookState.IsAltGrDown &&
+                    KeyboardShortcut.CanAssign(shortcut);
+                bool isTabSwitchModifier = !isKeyDown &&
+                    (keys == Keys.LControlKey || keys == Keys.RControlKey || keys == Keys.LShiftKey || keys == Keys.RShiftKey);
+                if (!isShortcut && !isTabSwitchModifier && !(isKeyDown && isWinDown)) return null;
 
                 if (Log.Logger.IsEnabledFor(Level.Trace))
                 {
@@ -2140,78 +2173,23 @@ namespace SuperPutty
                 {
                     // SuperPutty or Putty is the window in front...
 
-                    if (keys == Keys.LControlKey || keys == Keys.RControlKey)
+                    if (isTabSwitchModifier && SuperPuTTY.Settings.EnableControlTabSwitching && !isControlDown && !isShiftDown)
                     {
-                        // If Ctrl-Tab has been pressed to move to an older panel then
-                        // make it current panel when Ctrl key is finally released.
-                        if (SuperPuTTY.Settings.EnableControlTabSwitching && !isControlDown && !isShiftDown)
+                        // Update the recent-tab order after any queued Ctrl-Tab actions.
+                        BeginInvoke(new Action(() =>
                         {
-                            this.tabSwitcher.CurrentDocument = (ToolWindow)this.DockPanel.ActiveDocument;
-                        }
+                            if (!IsDisposed && !IsShuttingDown) tabSwitcher.CurrentDocument = DockPanel.ActiveDocument as ToolWindow;
+                        }));
                     }
 
-                    if (keys == Keys.LShiftKey || keys == Keys.RShiftKey)
+                    if (isShortcut && SuperPuTTY.Settings.EnableControlTabSwitching && isControlDown && !isAltDown && keys == Keys.Tab)
                     {
-                        // If Ctrl-Shift-Tab has been pressed to move to an older panel then
-                        // make it current panel when both keys are finally released.
-                        if (SuperPuTTY.Settings.EnableControlTabSwitching && !isControlDown && !isShiftDown)
-                        {
-                            this.tabSwitcher.CurrentDocument = (ToolWindow)this.DockPanel.ActiveDocument;
-                        }
+                        var move = isShiftDown ? SuperPuttyAction.PrevTab : SuperPuttyAction.NextTab;
+                        if (DockPanel.ActiveDocument is ToolWindowDocument && TryQueueShortcut(move)) return (IntPtr)1;
                     }
 
-                    if (SuperPuTTY.Settings.EnableControlTabSwitching && isControlDown && !isShiftDown && keys == Keys.Tab)
-                    {
-                        // Operator has pressed Ctrl-Tab, make next PuTTY panel active
-                        if (isKeyDown && this.DockPanel.ActiveDocument is ToolWindowDocument)
-                        {
-                            if (this.tabSwitcher.MoveToNextDocument())
-                            {
-                                // Eat the keystroke
-                                return (IntPtr)1;
-                            }
-                        }
-                    }
-
-                    if (SuperPuTTY.Settings.EnableControlTabSwitching && isControlDown && isShiftDown && keys == Keys.Tab)
-                    {
-                        // Operator has pressed Ctrl-Shift-Tab, make previous PuTTY panel active
-                        if (isKeyDown && this.DockPanel.ActiveDocument is ToolWindowDocument)
-                        {
-                            if (this.tabSwitcher.MoveToPrevDocument())
-                            {
-                                // Eat the keystroke
-                                return (IntPtr)1;
-                            }
-                        }
-                    }
-
-                    // misc action handling (eat keyup and down)
-                    if (SuperPuTTY.Settings.EnableKeyboadShortcuts &&
-                        isKeyDown &&
-                        keys != Keys.LControlKey && keys != Keys.RControlKey &&
-                        keys != Keys.LMenu && keys != Keys.RMenu &&
-                        keys != Keys.LShiftKey && keys != Keys.RShiftKey)
-                    {
-                        if (isControlDown) keys |= Keys.Control;
-                        if (isShiftDown) keys |= Keys.Shift;
-                        if (isAltDown) keys |= Keys.Alt;
-
-                        if (Log.Logger.IsEnabledFor(Level.Trace))
-                        {
-                            Log.DebugFormat("#### TryExecute shortcut: keys={0}", keys);
-                        }
-                        SuperPuttyAction action;
-                        if (this.shortcuts.TryGetValue(keys, out action))
-                        {
-                            // post action to avoid getting errant keystrokes (e.g. allow current to be eaten)
-                            this.BeginInvoke(new Action(() =>
-                            {
-                                ExecuteSuperPuttyAction(action);
-                            }));
-                            return (IntPtr)1;
-                        }
-                    }
+                    if (isShortcut && SuperPuTTY.Settings.EnableKeyboadShortcuts &&
+                        shortcuts.TryGetValue(shortcut, out var action) && TryQueueShortcut(action)) return (IntPtr)1;
                 }
 
                 if (embeddedWindowIsForeground)
@@ -2260,9 +2238,9 @@ namespace SuperPutty
                             return (IntPtr)1;
                         }
                     }
-                    if (isKeyDown && isAltDown && (keys & Keys.KeyCode) == Keys.F4)
+                    if (isKeyDown && isAltDown && !isControlDown && keys == Keys.F4)
                     {
-                        Application.Exit();
+                        BeginInvoke(new Action(Application.Exit));
                         return (IntPtr)1;
                     }
                 }
@@ -2373,10 +2351,12 @@ namespace SuperPutty
                     // shortcuts
                     SuperPuttyAction action = (SuperPuttyAction)Enum.Parse(typeof(SuperPuttyAction), ks.Name);
                     Keys keys = ks.Key | ks.Modifiers;
-                    if (keys != Keys.None)
+                    if (keys != Keys.None && !KeyboardShortcut.CanAssign(keys))
                     {
-                        this.shortcuts.Add(keys, action);
+                        Log.WarnFormat("Ignoring a shortcut that could consume ordinary typing: {0}", ks);
+                        keys = Keys.None;
                     }
+                    if (keys != Keys.None) this.shortcuts.Add(keys, action);
 
                     // sync menu items
                     switch (action)
@@ -2400,6 +2380,38 @@ namespace SuperPutty
                     Log.ErrorFormat("Error creating shortcut: " + ks + ", disabled.", ex);
                 }
 
+            }
+        }
+
+        private bool TryQueueShortcut(SuperPuttyAction action)
+        {
+            if (!CanExecuteShortcut(action)) return false;
+            BeginInvoke(new Action(() =>
+            {
+                if (Enabled && !IsDisposed && !IsShuttingDown && IsForegroundWindow(true) && CanExecuteShortcut(action))
+                    ExecuteSuperPuttyAction(action);
+            }));
+            return true;
+        }
+
+        private bool CanExecuteShortcut(SuperPuttyAction action)
+        {
+            var document = DockPanel.ActiveDocument as ToolWindow;
+            var session = document as ctlPuttyPanel;
+            switch (action)
+            {
+                case SuperPuttyAction.CloseTab: return document != null;
+                case SuperPuttyAction.NextTab:
+                case SuperPuttyAction.PrevTab:
+                    var tabs = tabSwitcher.Documents;
+                    return tabs.Count > 1 && tabs.Contains(document);
+                case SuperPuttyAction.DuplicateSession:
+                case SuperPuttyAction.RenameTab: return session?.Session != null;
+                case SuperPuttyAction.RestartSession: return session?.CanRestartSession == true;
+                case SuperPuttyAction.FocusActiveSession: return (DockPanel.ActiveContent as ctlPuttyPanel)?.AppPanel?.ExternalProcessCaptured == true;
+                case SuperPuttyAction.GotoCommandBar:
+                case SuperPuttyAction.GotoConnectionBar: return !fullscreenViewState.IsFullScreen;
+                default: return true;
             }
         }
 
@@ -2467,10 +2479,7 @@ namespace SuperPutty
                     }
                     break;
                 case SuperPuttyAction.FocusActiveSession:
-                    // focus on current super putty session...or at least try to
-                    KeyEventWindowActivator.ActivateForm(this);
-                    if (activePanel != null)
-                        activePanel.SetFocusToChildApplication("ExecuteAction");
+                    (DockPanel.ActiveContent as ctlPuttyPanel)?.SetFocusToChildApplication("ExecuteAction");
                     break;
                 case SuperPuttyAction.OpenScriptEditor:
                     KeyEventWindowActivator.ActivateForm(this);

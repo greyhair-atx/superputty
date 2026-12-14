@@ -67,6 +67,9 @@ namespace SuperPutty
             this.toolStripMenuItem3 = new System.Windows.Forms.ToolStripSeparator();
             this.saveLayoutToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.saveLayoutAsToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.backUpWorkspaceToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.restoreWorkspaceToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.workspaceToolStripSeparator = new System.Windows.Forms.ToolStripSeparator();
             this.toolStripSeparator3 = new System.Windows.Forms.ToolStripSeparator();
             this.toolStripMenuItem2 = new System.Windows.Forms.ToolStripMenuItem();
             this.viewToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -173,6 +176,9 @@ namespace SuperPutty
             this.toolStripMenuItem3,
             this.saveLayoutToolStripMenuItem,
             this.saveLayoutAsToolStripMenuItem,
+            this.workspaceToolStripSeparator,
+            this.backUpWorkspaceToolStripMenuItem,
+            this.restoreWorkspaceToolStripMenuItem,
             this.toolStripSeparator3,
             this.toolStripMenuItem2});
             this.fileToolStripMenuItem.Name = "fileToolStripMenuItem";
@@ -307,6 +313,16 @@ namespace SuperPutty
             this.saveLayoutAsToolStripMenuItem.Size = new System.Drawing.Size(203, 22);
             this.saveLayoutAsToolStripMenuItem.Text = "Save Layout &As";
             this.saveLayoutAsToolStripMenuItem.Click += new System.EventHandler(this.saveLayoutAsToolStripMenuItem_Click);
+            //
+            // workspace commands
+            //
+            this.backUpWorkspaceToolStripMenuItem.Name = "backUpWorkspaceToolStripMenuItem";
+            this.backUpWorkspaceToolStripMenuItem.Text = "Back Up Workspace...";
+            this.backUpWorkspaceToolStripMenuItem.Click += new System.EventHandler(this.backUpWorkspaceToolStripMenuItem_Click);
+            this.restoreWorkspaceToolStripMenuItem.Name = "restoreWorkspaceToolStripMenuItem";
+            this.restoreWorkspaceToolStripMenuItem.Text = "Restore Workspace...";
+            this.restoreWorkspaceToolStripMenuItem.Click += new System.EventHandler(this.restoreWorkspaceToolStripMenuItem_Click);
+            this.workspaceToolStripSeparator.Name = "workspaceToolStripSeparator";
             // 
             // toolStripSeparator3
             // 
@@ -979,6 +995,9 @@ namespace SuperPutty
         private System.Windows.Forms.ToolStripStatusLabel toolStripStatusLabelMessage;
         private System.Windows.Forms.ToolStripStatusLabel toolStripStatusLabelLayout;
         private System.Windows.Forms.ToolStripMenuItem saveLayoutAsToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem backUpWorkspaceToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem restoreWorkspaceToolStripMenuItem;
+        private System.Windows.Forms.ToolStripSeparator workspaceToolStripSeparator;
         private System.Windows.Forms.ToolStripSeparator toolStripMenuItem5;
         private System.Windows.Forms.ToolStripStatusLabel toolStripStatusLabelVersion;
         private System.Windows.Forms.ToolStrip tsConnect;

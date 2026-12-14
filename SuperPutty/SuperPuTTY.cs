@@ -593,7 +593,7 @@ namespace SuperPutty
             return false;
         }
 
-        private static SortedList<string, SessionData> ValidateSessionCatalog(
+        internal static SortedList<string, SessionData> ValidateSessionCatalog(
             IEnumerable<SessionData> sessions, IDictionary<SessionData, string> renamed = null)
         {
             var staged = new SortedList<string, SessionData>(StringComparer.OrdinalIgnoreCase);

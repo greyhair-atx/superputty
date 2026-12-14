@@ -70,7 +70,6 @@
             // 
             // buttonClear
             // 
-            this.buttonClear.DialogResult = System.Windows.Forms.DialogResult.Cancel;
             this.buttonClear.Location = new System.Drawing.Point(15, 63);
             this.buttonClear.Name = "buttonClear";
             this.buttonClear.Size = new System.Drawing.Size(42, 23);
@@ -89,7 +88,7 @@
             this.groupBox1.Size = new System.Drawing.Size(353, 49);
             this.groupBox1.TabIndex = 9;
             this.groupBox1.TabStop = false;
-            this.groupBox1.Text = "Enter Key Stroke";
+            this.groupBox1.Text = "Press a function key or a shortcut with Ctrl or Alt";
             // 
             // KeyboardShortcutEditor
             // 

@@ -163,18 +163,13 @@ namespace SuperPutty
 
         public override bool ReFocusPuTTY(string caller)
         {
-            if (this.client == null ||
-                this.closing ||
-                this.IsDisposed ||
-                this.Disposing ||
-                !this.client.IsHandleCreated)
-            {
-                return false;
-            }
+            IntPtr window = AppWindowHandle;
+            if (closing || !CanRefocusClient(window)) return false;
 
             try
             {
-                bool focused = this.client.Focus();
+                if (!NativeMethods.HasKeyboardFocus(window)) this.client.Focus();
+                bool focused = NativeMethods.HasKeyboardFocus(window);
                 Log.DebugFormat("RDP ActiveX focus requested by {0}; result={1}", caller, focused);
                 return focused;
             }

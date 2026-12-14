@@ -74,5 +74,19 @@ namespace SuperPuttyUnitTests
             keyboardData.dwExtraInfo = KeyboardHookState.SuperPuttyInputMarker;
             Assert.False(KeyboardHookState.IsSuperPuttyInjectedInput(keyboardData));
         }
+
+        [Test]
+        public void RecognizesAltGrWithoutTreatingLeftAltAsAltGr()
+        {
+            var state = new KeyboardHookState();
+            state.Update(Keys.LControlKey, true);
+            state.Update(Keys.LMenu, true);
+            Assert.That(state.IsAltGrDown, Is.False);
+            state.Update(Keys.LMenu, false);
+            state.Update(Keys.RMenu, true);
+            Assert.That(state.IsAltGrDown, Is.True);
+            state.Update(Keys.LControlKey, false);
+            Assert.That(state.IsAltGrDown, Is.False);
+        }
     }
 }

@@ -112,36 +112,11 @@ namespace SuperPutty
 
         public override bool ReFocusPuTTY(string caller)
         {
-            if (!this.ExternalProcessCaptured || !this.Visible)
-            {
-                return false;
-            }
-
+            IntPtr window = AppWindowHandle;
+            if (!CanRefocusClient(window)) return false;
             this.MoveConsoleWindow();
-            ConsoleNativeMethods.ShowWindow(this.consoleWindow, ConsoleNativeMethods.SW_SHOW);
-            ConsoleNativeMethods.BringWindowToTop(this.consoleWindow);
-
-            uint panelThread = ConsoleNativeMethods.GetWindowThreadProcessId(this.Handle, IntPtr.Zero);
-            uint consoleThread = ConsoleNativeMethods.GetWindowThreadProcessId(this.consoleWindow, IntPtr.Zero);
-            bool attached = false;
-            bool focused;
-            try
-            {
-                if (panelThread != 0 && consoleThread != 0 && panelThread != consoleThread)
-                {
-                    attached = ConsoleNativeMethods.AttachThreadInput(panelThread, consoleThread, true);
-                }
-
-                ConsoleNativeMethods.SetFocus(this.consoleWindow);
-                focused = ConsoleNativeMethods.GetFocus() == this.consoleWindow;
-            }
-            finally
-            {
-                if (attached)
-                {
-                    ConsoleNativeMethods.AttachThreadInput(panelThread, consoleThread, false);
-                }
-            }
+            ConsoleNativeMethods.ShowWindow(window, ConsoleNativeMethods.SW_SHOW);
+            bool focused = TrySetClientFocus(window);
 
             Log.DebugFormat("[{0}] Console focus requested by {1}; result={2}",
                 this.consoleWindow, caller, focused);
@@ -738,9 +713,6 @@ namespace SuperPutty
             internal static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
             [DllImport("user32.dll", SetLastError = true)]
-            internal static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr processId);
-
-            [DllImport("user32.dll", SetLastError = true)]
             internal static extern int GetWindowLong(IntPtr window, int index);
 
             [DllImport("user32.dll", SetLastError = true)]
@@ -766,20 +738,6 @@ namespace SuperPutty
             [DllImport("user32.dll")]
             [return: MarshalAs(UnmanagedType.Bool)]
             internal static extern bool ShowWindow(IntPtr window, int command);
-
-            [DllImport("user32.dll", SetLastError = true)]
-            [return: MarshalAs(UnmanagedType.Bool)]
-            internal static extern bool BringWindowToTop(IntPtr window);
-
-            [DllImport("user32.dll")]
-            internal static extern IntPtr SetFocus(IntPtr window);
-
-            [DllImport("user32.dll")]
-            internal static extern IntPtr GetFocus();
-
-            [DllImport("user32.dll")]
-            [return: MarshalAs(UnmanagedType.Bool)]
-            internal static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachInput);
 
             [DllImport("user32.dll")]
             [return: MarshalAs(UnmanagedType.Bool)]

@@ -1343,6 +1343,41 @@ namespace SuperPutty.Utils
         [DllImport("user32.dll")]
         public static extern IntPtr SetFocus(IntPtr hWnd);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GuiThreadInfo
+        {
+            internal int Size;
+            internal uint Flags;
+            internal IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+            internal RECT CaretBounds;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetGUIThreadInfo(uint threadId, ref GuiThreadInfo info);
+
+        [DllImport("user32.dll")]
+        internal static extern bool IsChild(IntPtr parent, IntPtr child);
+
+        internal static bool HasKeyboardFocus(IntPtr window)
+        {
+            if (window == IntPtr.Zero) return false;
+            var info = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+            return GetGUIThreadInfo(0, ref info) && (info.Focus == window || IsChild(window, info.Focus));
+        }
+
+        internal static bool IsInWindowTree(IntPtr window, IntPtr root)
+        {
+            // Embedded PuTTY windows retain their top-level style, so follow their actual parents.
+            while (window != IntPtr.Zero)
+            {
+                if (window == root) return true;
+                IntPtr parent = GetAncestor(window, 1); // GA_PARENT excludes owners.
+                if (parent == window) break;
+                window = parent;
+            }
+            return false;
+        }
+
         [DllImport("user32.dll")]
         public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 

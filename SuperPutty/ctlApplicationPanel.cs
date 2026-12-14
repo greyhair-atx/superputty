@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Copyright (c) 2009 Jim Radford http://www.jimradford.com
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -274,23 +274,51 @@ DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
 
         public virtual bool ReFocusPuTTY(string caller)
         {
-            bool result = false;
-            if (this.proto == SuperPutty.Data.ConnectionProtocol.RDP) /* Otherwise window will be hidden and require SuperPutTTY minimize-restore cycle */
-                this.MoveWindow("RestoreTabSwitch");
-            if (this.ExternalProcessCaptured && NativeMethods.GetForegroundWindow() != this.m_AppWin)
+            IntPtr window = AppWindowHandle;
+            if (!CanRefocusClient(window)) return false;
+            if (proto == Data.ConnectionProtocol.RDP) MoveWindow("RestoreTabSwitch");
+            // PuTTY preserves its original window style when embedded and may still need top-level activation.
+            if (CanRefocusClient(window) && NativeMethods.GetForegroundWindow() != window &&
+                ((uint)NativeMethods.GetWindowLong(window, NativeMethods.GWL_STYLE) & NativeMethods.WS_CHILD) == 0)
             {
                 Interlocked.Exchange(ref suppressNextForegroundActivation, 1);
-                result = NativeMethods.SetForegroundWindow(this.m_AppWin);
-                if (!result)
-                {
-                    Interlocked.Exchange(ref suppressNextForegroundActivation, 0);
-                }
-                if (result)
-                    NativeMethods.InvalidateRect(this.m_AppWin, IntPtr.Zero, false);
-                Log.InfoFormat("[{0}] ReFocusPuTTY - puttyTab={1}, caller={2}, result={3}", this.m_AppWin, this.Parent.Text, caller, result);
+                if (!NativeMethods.SetForegroundWindow(window)) Interlocked.Exchange(ref suppressNextForegroundActivation, 0);
             }
+            bool focused = TrySetClientFocus(window);
+            if (focused && AppWindowHandle == window) NativeMethods.InvalidateRect(window, IntPtr.Zero, false);
+            Log.DebugFormat("[{0}] Client keyboard focus requested by {1}; result={2}", window, caller, focused);
+            return focused;
+        }
 
-            return result;
+        protected bool CanRefocusClient(IntPtr window)
+        {
+            if (window == IntPtr.Zero || !Visible || !Enabled || IsDisposed || Disposing || !IsHandleCreated ||
+                !ExternalProcessCaptured || AppWindowHandle != window) return false;
+            if (Parent is ctlPuttyPanel panel && panel.DockPanel != null && panel.DockPanel.ActiveContent != panel) return false;
+            var form = ActivationForm;
+            if (form == null || !form.IsHandleCreated || !form.Enabled || form.WindowState == FormWindowState.Minimized) return false;
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            return NativeMethods.IsInWindowTree(foreground, form.Handle);
+        }
+
+        protected bool TrySetClientFocus(IntPtr window)
+        {
+            if (!CanRefocusClient(window)) return false;
+            if (NativeMethods.HasKeyboardFocus(window)) return true;
+            NativeMethods.SetFocus(window);
+            if (NativeMethods.HasKeyboardFocus(window)) return true;
+            if (!CanRefocusClient(window)) return false;
+
+            uint hostThread = NativeMethods.GetWindowThreadProcessId(Handle, IntPtr.Zero);
+            uint clientThread = NativeMethods.GetWindowThreadProcessId(window, IntPtr.Zero);
+            if (hostThread == 0 || clientThread == 0 || hostThread == clientThread ||
+                !NativeMethods.AttachThreadInput(hostThread, clientThread, true)) return false;
+            try
+            {
+                if (CanRefocusClient(window)) NativeMethods.SetFocus(window);
+            }
+            finally { NativeMethods.AttachThreadInput(hostThread, clientThread, false); }
+            return NativeMethods.HasKeyboardFocus(window);
         }
 
         /// <summary>
@@ -892,8 +920,8 @@ DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
             if (Visible && ExternalProcessCaptured)
             {
                 MoveWindow("OnVisChanged");
-                if (RefocusOnVisChanged && NativeMethods.GetForegroundWindow() != m_AppWin)
-                    RunOnUiThread(() => ReFocusPuTTY("OnVisChanged"));
+                if (RefocusOnVisChanged && Parent is ctlPuttyPanel panel)
+                    panel.SetFocusToChildApplication("OnVisChanged");
             }
         }
 

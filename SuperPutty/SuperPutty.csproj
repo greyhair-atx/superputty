@@ -81,6 +81,7 @@
     <Reference Include="System.Data" />
     <Reference Include="System.Deployment" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
     <Reference Include="WindowsBase" />
@@ -95,6 +96,12 @@
     <Compile Include="Data\HistoryEntry.cs" />
     <Compile Include="Data\SessionStorage.cs" />
     <Compile Include="Data\LayoutStorage.cs" />
+    <Compile Include="Data\WorkspaceBackup.cs" />
+    <Compile Include="Data\WorkspaceSessionMerge.cs" />
+    <Compile Include="Gui\WorkspaceRestorePreview.cs" />
+    <Compile Include="frmSuperPutty.Workspace.cs">
+      <DependentUpon>frmSuperPutty.cs</DependentUpon>
+    </Compile>
     <Compile Include="Utils\NativeHookRegistration.cs" />
     <Compile Include="Utils\NativeCallbackGuard.cs" />
     <Compile Include="Utils\WindowsCommandLine.cs" />

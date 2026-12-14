@@ -169,19 +169,28 @@ namespace SuperPutty.Data
                 cancellation.ThrowIfCancellationRequested();
                 SharedFile.FileVersion version;
                 byte[] snapshot = SharedFile.Capture(path, MaximumLocalCatalogBytes, out version, cancellation);
-                using (var stream = new MemoryStream(snapshot, false))
-                using (var reader = XmlReader.Create(stream, new XmlReaderSettings
-                {
-                    DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
-                    MaxCharactersInDocument = MaximumLocalCatalogBytes
-                }))
-                {
-                    var sessions = (List<SessionData>)new XmlSerializer(typeof(List<SessionData>)).Deserialize(reader);
-                    cancellation.ThrowIfCancellationRequested();
-                    budget.Revisions[Path.GetFullPath(path)] = version.Revision;
-                    return sessions;
-                }
+                var sessions = ReadCatalog(snapshot);
+                cancellation.ThrowIfCancellationRequested();
+                budget.Revisions[Path.GetFullPath(path)] = version.Revision;
+                return sessions;
             }, cancellation);
+        }
+
+        internal static List<SessionData> ReadCatalog(byte[] content)
+        {
+            using (var stream = new MemoryStream(content, false))
+            using (var reader = XmlReader.Create(stream, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
+                MaxCharactersInDocument = MaximumLocalCatalogBytes
+            }))
+                return (List<SessionData>)new XmlSerializer(typeof(List<SessionData>)).Deserialize(reader);
+        }
+
+        internal static void WriteCatalog(Stream stream, List<SessionData> sessions)
+        {
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false, true), 1024, true))
+                new XmlSerializer(typeof(List<SessionData>)).Serialize(writer, sessions);
         }
 
         private static async Task<List<SessionData>> ReadRemoteAsync(Uri uri, CancellationToken cancellation)
@@ -270,15 +279,10 @@ namespace SuperPutty.Data
 
                 List<SessionData> sessionsToSave = new List<SessionData>(sessions);
                 sessionsToSave.Sort();
-                XmlSerializer serializer = new XmlSerializer(sessionsToSave.GetType());
-
                 try
                 {
-                    string savedRevision = SharedFile.WriteStaged(tempFile, stream =>
-                    {
-                        using (var writer = new StreamWriter(stream, new UTF8Encoding(false, true), 1024, true))
-                            serializer.Serialize(writer, sessionsToSave);
-                    }, MaximumLocalCatalogBytes);
+                    string savedRevision = SharedFile.WriteStaged(tempFile, stream => WriteCatalog(stream, sessionsToSave),
+                        MaximumLocalCatalogBytes);
                     SharedFile.PublishVerified(tempFile, fullPath, null, previous == null, identity);
                     lock (revisions) revisions[fullPath] = savedRevision;
                     SessionData.BackUpFiles(fullPath, 20, bytes);
