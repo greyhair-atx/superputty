@@ -1685,6 +1685,28 @@ namespace SuperPutty
             TryConnectFromToolbar();
         }
 
+        private void toolStripButtonRunAsAdministrator_Click(object sender, EventArgs e)
+        {
+            if (!TryGetSelectedToolbarProtocol(out var protocol) || !ConsoleApplicationPanel.Supports(protocol)) return;
+
+            string shellName = SessionData.GetProtocolDisplayName(protocol);
+            try
+            {
+                using (Process process = Process.Start(PuttyStartInfo.CreateElevatedConsoleStartInfo(protocol))) { }
+                SuperPuTTY.ReportStatus($"Opened {shellName} as administrator.");
+            }
+            catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) // ERROR_CANCELLED
+            {
+                SuperPuTTY.ReportStatus("Administrator launch canceled.");
+            }
+            catch (Win32Exception ex)
+            {
+                Log.Warn($"Unable to start {shellName} as administrator.", ex);
+                MessageBox.Show(this, ex.Message, $"Unable to start {shellName} as administrator",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         private void tbItemConnect_KeyPress(object sender, KeyPressEventArgs e)
         {
             if (e.KeyChar == (char)Keys.Enter)
@@ -1754,8 +1776,9 @@ namespace SuperPutty
 
         private void tbComboProtocol_SelectedIndexChanged(object sender, EventArgs e)
         {
-            ConnectionProtocol protocol;
-            if (this.TryGetSelectedToolbarProtocol(out protocol) && ConsoleApplicationPanel.Supports(protocol))
+            bool isLocalConsole = this.TryGetSelectedToolbarProtocol(out var protocol) && ConsoleApplicationPanel.Supports(protocol);
+            this.toolStripButtonRunAsAdministrator.Available = isLocalConsole;
+            if (isLocalConsole)
             {
                 this.toolStripLabel2.Text = "Name";
                 this.SuggestLocalSessionName(false);

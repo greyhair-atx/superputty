@@ -129,6 +129,7 @@ namespace SuperPutty
             this.toolStripLabel5 = new System.Windows.Forms.ToolStripLabel();
             this.tbComboSession = new System.Windows.Forms.ToolStripComboBox();
             this.tbBtnConnect = new System.Windows.Forms.ToolStripButton();
+            this.toolStripButtonRunAsAdministrator = new System.Windows.Forms.ToolStripButton();
             this.toolStripButtonClearFields = new System.Windows.Forms.ToolStripButton();
             this.openFileDialogLayout = new System.Windows.Forms.OpenFileDialog();
             this.saveFileDialogLayout = new System.Windows.Forms.SaveFileDialog();
@@ -799,6 +800,7 @@ namespace SuperPutty
             this.toolStripLabel5,
             this.tbComboSession,
             this.tbBtnConnect,
+            this.toolStripButtonRunAsAdministrator,
             this.toolStripButtonClearFields});
             this.tsConnect.LayoutStyle = System.Windows.Forms.ToolStripLayoutStyle.HorizontalStackWithOverflow;
             this.tsConnect.Location = new System.Drawing.Point(0, 49);
@@ -885,7 +887,15 @@ namespace SuperPutty
             this.tbBtnConnect.Size = new System.Drawing.Size(23, 22);
             this.tbBtnConnect.Text = "Connect";
             this.tbBtnConnect.Click += new System.EventHandler(this.tbBtnConnect_Click);
-            // 
+            // toolStripButtonRunAsAdministrator
+            //
+            this.toolStripButtonRunAsAdministrator.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.toolStripButtonRunAsAdministrator.Name = "toolStripButtonRunAsAdministrator";
+            this.toolStripButtonRunAsAdministrator.Text = "Run as administrator";
+            this.toolStripButtonRunAsAdministrator.ToolTipText = "Open the selected shell as administrator in a separate window";
+            this.toolStripButtonRunAsAdministrator.Visible = false;
+            this.toolStripButtonRunAsAdministrator.Click += new System.EventHandler(this.toolStripButtonRunAsAdministrator_Click);
+            //
             // toolStripButtonClearFields
             // 
             this.toolStripButtonClearFields.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
@@ -1011,6 +1021,7 @@ namespace SuperPutty
         private System.Windows.Forms.ToolStripLabel toolStripLabel5;
         private System.Windows.Forms.ToolStripComboBox tbComboSession;
         private System.Windows.Forms.ToolStripButton tbBtnConnect;
+        private System.Windows.Forms.ToolStripButton toolStripButtonRunAsAdministrator;
         private System.Windows.Forms.ToolStrip tsCommands;
         private System.Windows.Forms.ToolStripLabel tbTextSendCommands;
         private System.Windows.Forms.ToolStripButton tbBtnSendCommand;

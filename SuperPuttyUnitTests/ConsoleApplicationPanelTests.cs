@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using NUnit.Framework;
 using SuperPutty;
 using SuperPutty.Data;
@@ -57,6 +58,25 @@ namespace SuperPuttyUnitTests
             StringAssert.Contains(clientName, startInfo.Args.ToLowerInvariant());
             StringAssert.Contains(clientArguments.ToLowerInvariant(), startInfo.Args.ToLowerInvariant());
             Assert.True(System.IO.Directory.Exists(startInfo.WorkingDir));
+        }
+
+        [TestCase(ConnectionProtocol.WINCMD, "cmd.exe", "/d /q")]
+        [TestCase(ConnectionProtocol.PS, @"WindowsPowerShell\v1.0\powershell.exe", "-NoLogo -NoProfile")]
+        public void ElevatedConsoleLaunchesTheSystemShellDirectly(ConnectionProtocol protocol, string executable, string arguments)
+        {
+            var startInfo = PuttyStartInfo.CreateElevatedConsoleStartInfo(protocol);
+
+            Assert.That(startInfo.FileName, Is.EqualTo(Path.Combine(Environment.SystemDirectory, executable)));
+            Assert.That(startInfo.WorkingDirectory, Is.EqualTo(Environment.SystemDirectory));
+            Assert.That(startInfo.Arguments, Is.EqualTo(arguments));
+            Assert.That(startInfo.UseShellExecute, Is.True);
+            Assert.That(startInfo.Verb, Is.EqualTo("runas"));
+        }
+
+        [Test]
+        public void ElevatedConsoleRejectsNetworkProtocols()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => PuttyStartInfo.CreateElevatedConsoleStartInfo(ConnectionProtocol.SSH));
         }
 
         [TestCase(ConnectionProtocol.WINCMD, "cmd-1")]

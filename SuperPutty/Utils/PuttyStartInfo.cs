@@ -41,12 +41,29 @@ namespace SuperPutty.Utils
             switch (protocol)
             {
                 case ConnectionProtocol.WINCMD:
-                    return Environment.ExpandEnvironmentVariables("%systemroot%\\system32\\cmd.exe");
+                    return Path.Combine(Environment.SystemDirectory, "cmd.exe");
                 case ConnectionProtocol.PS:
-                    return Environment.ExpandEnvironmentVariables("%systemroot%\\system32\\windowspowershell\\v1.0\\powershell.exe");
+                    return Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
                 default:
                     return null;
             }
+        }
+
+        internal static ProcessStartInfo CreateElevatedConsoleStartInfo(ConnectionProtocol protocol)
+        {
+            string executable = GetConsoleClientExecutable(protocol);
+            if (executable == null)
+                throw new ArgumentOutOfRangeException(nameof(protocol), protocol, "A local console protocol is required.");
+
+            return new ProcessStartInfo
+            {
+                FileName = executable,
+                // Start an interactive shell without startup commands from profiles or AutoRun.
+                Arguments = protocol == ConnectionProtocol.WINCMD ? "/d /q" : "-NoLogo -NoProfile",
+                WorkingDirectory = Environment.SystemDirectory,
+                UseShellExecute = true,
+                Verb = "runas"
+            };
         }
 
         public PuttyStartInfo(SessionData session)
