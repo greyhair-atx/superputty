@@ -10,6 +10,7 @@ using SuperPutty;
 using SuperPutty.Data;
 using SuperPutty.Gui.Docking;
 using WeifenLuo.WinFormsUI.Docking;
+using App = SuperPutty.SuperPuTTY;
 
 namespace SuperPuttyUnitTests
 {
@@ -128,6 +129,53 @@ namespace SuperPuttyUnitTests
                 Assert.AreSame(dock, existing.DockPanel);
                 Assert.AreSame(dock, added.DockPanel);
                 Assert.AreEqual(2, dock.Contents.Count);
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void AWindowRequestedAfterClosingStartsOpensInTheNewLayout()
+        {
+            using (var host = new Form())
+            using (var theme = new OutlinedVS2015LightTheme())
+            using (var dock = new DockPanel { Theme = theme })
+            using (var first = new TestPanel(SessionConnectionState.Connected))
+            using (var second = new TestPanel(SessionConnectionState.Connected))
+            using (var restored = new ToolWindow())
+            using (var requested = new ToolWindow())
+            {
+                host.Controls.Add(dock);
+                first.Show(dock, DockState.Document);
+                second.Show(dock, DockState.Document);
+                _ = first.Handle;
+                _ = second.Handle;
+                first.FormClosed += (sender, args) =>
+                {
+                    requested.Show(dock, DockState.Document);
+                    Assert.That(requested.DockPanel, Is.Null);
+                };
+
+                var original = App.CurrentLayout;
+                var replacement = new LayoutData(Path.Combine(Path.GetTempPath(), "Replacement.xml"));
+                EventHandler<LayoutChangedEventArgs> change = (sender, args) =>
+                {
+                    args.Cancel = !frmSuperPutty.TryCloseLayoutContents(dock, count => count == 2, () => true);
+                    Assert.That(dock.Contents.Count, Is.Zero);
+                    restored.Show(dock, DockState.DockRight);
+                };
+                App.LayoutChanging += change;
+                try
+                {
+                    App.LoadLayout(replacement);
+                    Assert.That(App.CurrentLayout, Is.SameAs(replacement));
+                    Assert.That(first.IsDisposed && second.IsDisposed, Is.True);
+                    Assert.That(restored.DockPanel, Is.SameAs(dock));
+                    Assert.That(requested.DockPanel, Is.SameAs(dock));
+                }
+                finally
+                {
+                    App.LayoutChanging -= change;
+                    App.LoadLayout(original, true);
+                }
             }
         }
 

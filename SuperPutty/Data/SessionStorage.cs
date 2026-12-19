@@ -26,7 +26,7 @@ namespace SuperPutty.Data
         private readonly TimeSpan operationTimeout;
         private readonly Dictionary<string, string> revisions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         internal const int MaximumCollections = 128;
-        internal const int MaximumSessions = 100000;
+        internal const int MaximumSessions = 131_070;
         internal const int MaximumLocalCatalogBytes = 64 * 1024 * 1024;
 
         internal SessionStorage(
@@ -257,6 +257,10 @@ namespace SuperPutty.Data
             if (String.IsNullOrWhiteSpace(fileName))
             {
                 throw new ArgumentException("A session file name must be provided.", "fileName");
+            }
+            if (sessions.Count > MaximumSessions)
+            {
+                throw new InvalidDataException($"The session catalog exceeds the supported limit of {MaximumSessions:N0} sessions.");
             }
 
             Log.InfoFormat("Saving {0} sessions to {1}", sessions.Count, fileName);

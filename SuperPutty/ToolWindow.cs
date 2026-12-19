@@ -19,6 +19,7 @@
  * THE SOFTWARE.
  */
 
+using System;
 using System.ComponentModel;
 using System.Windows.Forms;
 using SuperPutty.Gui;
@@ -37,6 +38,26 @@ namespace SuperPutty
             InitializeComponent();
 
             ThemeManager.Apply(this);
+        }
+
+        public new void Show(DockPanel panel)
+        {
+            ShowInWorkspace(panel, () => base.Show(panel));
+        }
+
+        public new void Show(DockPanel panel, DockState state)
+        {
+            ShowInWorkspace(panel, () => base.Show(panel, state));
+        }
+
+        private void ShowInWorkspace(DockPanel panel, Action show)
+        {
+            if (frmSuperPutty.DeferLayoutOpen(panel, () =>
+            {
+                if (!IsDisposed && !panel.IsDisposed) show();
+            })) return;
+
+            show();
         }
 
         internal bool PrepareLayoutClose()

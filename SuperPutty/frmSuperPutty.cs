@@ -989,6 +989,7 @@ namespace SuperPutty
 
         private void sessionsToolStripMenuItem_Click(object sender, EventArgs e)
         {
+            if (DeferOwnLayoutOpen(() => sessionsToolStripMenuItem_Click(sender, e))) return;
             if (this.layouts.IsVisibleAsToolWindow || this.sessionDetail.IsVisibleAsToolWindow)
             {
                 DockPane Pane = layouts.IsVisibleAsToolWindow ? layouts.Instance.DockHandler.Pane : sessionDetail.Instance.DockHandler.Pane;
@@ -1002,12 +1003,14 @@ namespace SuperPutty
 
         private void ShowLogViewer()
         {
+            if (DeferOwnLayoutOpen(ShowLogViewer)) return;
             this.logViewer.ShowWindow(DockState.DockBottom);
         }
 
 
         private void layoutsToolStripMenuItem_Click(object sender, EventArgs e)
         {
+            if (DeferOwnLayoutOpen(() => layoutsToolStripMenuItem_Click(sender, e))) return;
             if (this.sessionDetail.IsVisibleAsToolWindow)
             {
                 this.layouts.ShowWindow(this.sessionDetail.Instance.Pane, this.sessionDetail.Instance);
@@ -1024,6 +1027,7 @@ namespace SuperPutty
 
         private void sessionDetailMenuItem_Click(object sender, EventArgs e)
         {
+            if (DeferOwnLayoutOpen(() => sessionDetailMenuItem_Click(sender, e))) return;
             if (this.layouts.IsVisibleAsToolWindow)
             {
                 this.sessionDetail.ShowWindow(this.layouts.Instance.Pane, this.layouts.Instance);
@@ -1354,6 +1358,21 @@ namespace SuperPutty
                 terminal.AppPanel.ConnectionState != SessionConnectionState.Disconnected);
         }
 
+        private static DockPanel closingLayoutPanel;
+
+        internal static bool DeferLayoutOpen(DockPanel panel, Action open)
+        {
+            return panel != null && panel == closingLayoutPanel && SuperPuTTY.DeferOpenUntilLayoutCompletes(open);
+        }
+
+        private bool DeferOwnLayoutOpen(Action open)
+        {
+            return DeferLayoutOpen(DockPanel, () =>
+            {
+                if (!IsDisposed && !Disposing && !IsShuttingDown) open();
+            });
+        }
+
         private static bool CloseLayoutContents(DockPanel panel, HashSet<ToolWindowDocument> confirmedSessions = null)
         {
             var windows = panel.Contents.OfType<ToolWindow>().ToArray();
@@ -1369,15 +1388,21 @@ namespace SuperPutty
 
             // Closing handlers can pump callbacks that add windows or start sessions.
             if (windows.Length != panel.Contents.Count || windows.Any(window => !CanClose(window))) return false;
-            foreach (var window in windows)
+            var previousClosingPanel = closingLayoutPanel;
+            closingLayoutPanel = panel;
+            try
             {
-                if (window.IsDisposed || window.DockPanel != panel) continue;
-                window.CloseAfterLayoutApproval();
-                if (!window.IsDisposed && window.DockPanel == panel) return false;
+                foreach (var window in windows)
+                {
+                    if (window.IsDisposed || window.DockPanel != panel) continue;
+                    window.CloseAfterLayoutApproval();
+                    if (!window.IsDisposed && window.DockPanel == panel) return false;
+                }
+                if (panel.Contents.Count != 0) return false;
+                foreach (FloatWindow floating in panel.FloatWindows.ToArray()) floating.Dispose();
+                return true;
             }
-            if (panel.Contents.Count != 0) return false;
-            foreach (FloatWindow floating in panel.FloatWindows.ToArray()) floating.Dispose();
-            return true;
+            finally { closingLayoutPanel = previousClosingPanel; }
         }
 
         internal static void ValidateDockLayout(byte[] content)

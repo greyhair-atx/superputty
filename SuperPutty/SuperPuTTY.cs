@@ -212,6 +212,14 @@ namespace SuperPutty
         internal static bool IsLayoutTransitionInProgress { get; private set; }
         internal static Task LayoutTransitionCompletion { get; private set; }
         internal static long LayoutWorkspaceVersion { get; private set; }
+        private static readonly Queue<Action> deferredLayoutOpens = new Queue<Action>();
+
+        internal static bool DeferOpenUntilLayoutCompletes(Action open)
+        {
+            if (!IsLayoutTransitionInProgress) return false;
+            deferredLayoutOpens.Enqueue(open);
+            return true;
+        }
 
         public static void AddLayout(string file)
         {
@@ -369,6 +377,17 @@ namespace SuperPutty
                 LayoutTransitionCompletion = null;
                 transition.TrySetResult(true);
                 SingleInstanceHelper.ResumePendingCommands();
+                var deferred = deferredLayoutOpens.ToArray();
+                deferredLayoutOpens.Clear();
+                foreach (var open in deferred)
+                {
+                    try { open(); }
+                    catch (Exception ex) when (IsSessionLaunchError(ex))
+                    {
+                        Log.Warn("Unable to open a window after changing layouts.", ex);
+                        ReportStatus("A window could not be opened after changing layouts.");
+                    }
+                }
             }
         }
 
@@ -1035,6 +1054,10 @@ namespace SuperPutty
 
         private static ToolWindowDocument OpenSessionTab(SessionData session, bool scp, bool batch)
         {
+            var form = MainForm;
+            if (session != null && form != null && frmSuperPutty.DeferLayoutOpen(form.DockPanel,
+                () => OpenSessionTab(session, scp, batch))) return null;
+
             string error;
             var panel = TryOpenSessionTab(session, scp, batch, out error);
             if (error != null) ReportStatus(error);

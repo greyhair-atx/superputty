@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using NUnit.Framework;
 using SuperPutty;
@@ -216,6 +217,70 @@ namespace SuperPuttyUnitTests
             Assert.IsTrue(App.AddSession(saved));
             Assert.IsFalse(App.AddSession(Session(added)));
             Assert.That(App.GetAllSessions(), Is.EqualTo(new[] { saved }));
+        }
+
+        [Test]
+        public void SearchesPreserveEmptyFoldersWithoutBringingBackFilteredSessions()
+        {
+            App.ReplaceSessionCatalog(new[] { Session("First"), Session("Hidden") });
+            using (var dock = new DockPanel())
+            using (var view = new SessionTreeview(dock))
+            {
+                Root(view).Nodes.Add("Empty", "Empty").Nodes.Add("Nested", "Nested");
+
+                Filter(view, "First");
+                Assert.That(Root(view).Nodes["First"], Is.Not.Null);
+                Assert.That(Root(view).Nodes["Hidden"], Is.Null);
+                Filter(view, "No matching session");
+                Filter(view, "");
+
+                Assert.That(Root(view).Nodes["Hidden"], Is.Not.Null);
+                Assert.That(Root(view).Nodes["Empty"]?.Nodes["Nested"], Is.Not.Null);
+            }
+        }
+
+        [TestCase("edit")]
+        [TestCase("delete")]
+        [TestCase("change to SCP")]
+        public void ReconnectChecksTheSavedSessionAgainAfterClientCleanup(string change)
+        {
+            var saved = Session("Reconnect");
+            saved.Proto = ConnectionProtocol.WINCMD;
+            App.ReplaceSessionCatalog(new[] { saved });
+            using (var tab = new ctlPuttyPanel(saved, null))
+            {
+                var previous = tab.AppPanel;
+                var startup = (TaskCompletionSource<string>)typeof(ctlPuttyPanel).GetField("startup", Private).GetValue(tab);
+                startup.TrySetResult(null);
+                var cleanup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                typeof(ApplicationPanel).GetProperty("ProcessCleanup", Private).SetValue(previous, cleanup.Task);
+
+                Task reconnect = tab.ReconnectWithSavedSettingsAsync();
+                Assert.That(reconnect.IsCompleted, Is.False);
+                if (change == "edit") saved.Host = "new.example.invalid";
+                else if (change == "delete") App.RemoveSession(saved.SessionId);
+                else saved.Proto = ConnectionProtocol.SCP;
+                cleanup.SetResult(true);
+
+                Assert.That(SpinWait.SpinUntil(() =>
+                {
+                    Application.DoEvents();
+                    return reconnect.IsCompleted;
+                }, 5000), Is.True);
+                reconnect.GetAwaiter().GetResult();
+
+                if (change == "edit")
+                {
+                    Assert.That(tab.AppPanel, Is.Not.Null.And.Not.SameAs(previous));
+                    Assert.That(tab.Session.Host, Is.EqualTo("new.example.invalid"));
+                }
+                else
+                {
+                    Assert.That(tab.AppPanel, Is.Null);
+                    var error = tab.Controls.OfType<FlowLayoutPanel>().Single();
+                    Assert.That(error.Controls.OfType<Button>().Select(button => button.Text), Is.EqualTo(new[] { "Close" }));
+                }
+            }
         }
 
         [Test]

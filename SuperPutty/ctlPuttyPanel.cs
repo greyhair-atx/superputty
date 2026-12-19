@@ -217,7 +217,7 @@ namespace SuperPutty
             if (!Startup.IsCompleted) ShowClientFailure(message);
         }
 
-        private void ShowClientFailure(string message)
+        private void ShowClientFailure(string message, bool canRetry = true)
         {
             if (startupError != null) return;
             startup.TrySetResult(message);
@@ -226,13 +226,16 @@ namespace SuperPutty
             AppPanel?.Dispose();
             startupError = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12) };
             var label = new Label { AutoSize = true, Text = message };
-            var retry = new Button { AutoSize = true, Text = "Retry" };
             var close = new Button { AutoSize = true, Text = "Close" };
             startupError.Controls.Add(label);
             startupError.SetFlowBreak(label, true);
-            startupError.Controls.Add(retry);
+            if (canRetry)
+            {
+                var retry = new Button { AutoSize = true, Text = "Retry" };
+                retry.Click += (sender, e) => RetryStartup();
+                startupError.Controls.Add(retry);
+            }
             startupError.Controls.Add(close);
-            retry.Click += (sender, e) => RetryStartup();
             close.Click += (sender, e) => CloseWithoutConfirmation();
             Controls.Add(startupError);
             SuperPutty.Gui.ThemeManager.Apply(startupError);
@@ -249,6 +252,11 @@ namespace SuperPutty
 
         private async void ReconnectWithSavedSettings(object sender, EventArgs e)
         {
+            await ReconnectWithSavedSettingsAsync();
+        }
+
+        internal async Task ReconnectWithSavedSettingsAsync()
+        {
             SessionData saved = GetCurrentSavedSession();
             if (saved == null || SuperPuTTY.IsScpSession(saved) || !Startup.IsCompleted || reconnecting) return;
             if (AppPanel != null && AppPanel.ConnectionState != SessionConnectionState.Disconnected &&
@@ -262,16 +270,35 @@ namespace SuperPutty
             reconnecting = true;
             focusRetry.Stop();
             ApplicationPanel previousClient = AppPanel;
-            previousClient?.Dispose();
-            startupError?.Dispose();
-            startupError = null;
-            Session = saved.CreateSnapshot();
             reconnectMenuItem.Enabled = false;
-            if (previousClient != null) await previousClient.ProcessCleanup;
-            reconnecting = false;
-            if (IsDisposed || Disposing || !ReferenceEquals(previousClient, AppPanel)) return;
-            StartClient();
-            WatchStartup();
+            try
+            {
+                previousClient?.Dispose();
+                startupError?.Dispose();
+                startupError = null;
+                if (previousClient != null) await previousClient.ProcessCleanup;
+                if (IsDisposed || Disposing || !ReferenceEquals(previousClient, AppPanel)) return;
+
+                saved = GetCurrentSavedSession();
+                if (saved == null || SuperPuTTY.IsScpSession(saved))
+                {
+                    AppPanel = null;
+                    ShowClientFailure(saved == null ? "The saved session is no longer in this workspace."
+                        : "The saved session now uses SCP. Open it from the Sessions tree.", canRetry: false);
+                    return;
+                }
+
+                Session = saved.CreateSnapshot();
+                StartClient();
+                WatchStartup();
+            }
+            catch (Exception ex) when (SuperPuTTY.IsSessionLaunchError(ex))
+            {
+                Log.Warn("Could not reconnect with the saved settings.", ex);
+                if (!IsDisposed && !Disposing && ReferenceEquals(previousClient, AppPanel))
+                    ShowClientFailure("Could not reconnect with the saved settings.", canRetry: false);
+            }
+            finally { reconnecting = false; }
         }
 
         void AdjustMenu()

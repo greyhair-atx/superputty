@@ -193,6 +193,7 @@ namespace SuperPutty
             var leaves = new List<TreeNode>();
             if (preserveEmptyFolders) GetAllNodes(nodeRoot, leaves);
             var emptyFolders = leaves.Where(IsFolderNode).Select(GetNodePath).ToList();
+            var sessions = SuperPuTTY.GetAllSessions();
             rebuildingTree = true;
             treeView1.BeginUpdate();
             try
@@ -201,8 +202,8 @@ namespace SuperPutty
                 treeView1.Nodes.Clear();
                 this.nodeRoot = treeView1.Nodes.Add("root", "PuTTY Sessions", ImageKeyFolder, ImageKeyFolder);
                 this.nodeRoot.ContextMenuStrip = this.contextMenuStripFolder;
-                foreach (SessionData session in SuperPuTTY.GetAllSessions()) TryAddSessionNode(session);
-                RestoreEmptyFolders(emptyFolders);
+                foreach (SessionData session in sessions) TryAddSessionNode(session);
+                if (emptyFolders.Count > 0) RestoreEmptyFolders(emptyFolders, sessions);
                 ResortNodes();
                 RestoreExpandedPaths(expandedPaths);
                 if (selectedId != null) treeView1.SelectedNode = FindNode(selectedId);
@@ -431,9 +432,10 @@ namespace SuperPutty
             
         }
 
-        private void RestoreEmptyFolders(IEnumerable<string> paths)
+        private void RestoreEmptyFolders(IEnumerable<string> paths, IEnumerable<SessionData> sessions)
         {
-            // Empty folders exist only in the tree and are retained across session-save resets.
+            // Saved session paths take precedence over folders that only exist in the tree.
+            var savedPaths = new HashSet<string>(sessions.Select(session => session.SessionId), StringComparer.OrdinalIgnoreCase);
             foreach (string path in paths)
             {
                 TreeNode parent = nodeRoot;
@@ -441,7 +443,7 @@ namespace SuperPutty
                 foreach (string part in path.Split('/'))
                 {
                     prefix = prefix.Length == 0 ? part : prefix + "/" + part;
-                    if (SuperPuTTY.GetSessionById(prefix) != null) break;
+                    if (savedPaths.Contains(prefix)) break;
                     parent = parent.Nodes[part] ?? AddFolderNode(parent, part);
                 }
             }
@@ -1408,7 +1410,7 @@ namespace SuperPutty
             this.filter = searchFilter.IsMatch;
 
             // reload
-            this.LoadSessions();
+            this.LoadSessions(preserveEmptyFolders: true);
 
             // if "clear" show init state otherwise expand all to show all matches
             if (string.IsNullOrEmpty(txt))

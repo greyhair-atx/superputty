@@ -189,6 +189,34 @@ namespace SuperPuttyUnitTests
         }
 
         [Test]
+        public async Task SavesAndReloadsTheSessionLimitAndRejectsAnExtraEntry()
+        {
+            const int limit = 131_070;
+            var sessions = Enumerable.Range(0, limit).Select(index =>
+                new SessionData { SessionName = $"Session {index:D6}" }).ToList();
+            string directory = Path.Combine(Path.GetTempPath(), "SuperPutty-CatalogLimit-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "Sessions.XML");
+            try
+            {
+                var storage = new SessionStorage();
+                storage.Save(sessions, path);
+
+                sessions.Add(new SessionData { SessionName = "One too many" });
+                Assert.Throws<InvalidDataException>(() => storage.Save(sessions, path));
+
+                var reloaded = await storage.LoadAsync(path, CancellationToken.None);
+                Assert.That(reloaded.Count, Is.EqualTo(limit));
+                Assert.That(reloaded.Last().SessionId, Is.EqualTo("Session 131069"));
+            }
+            finally
+            {
+                File.Delete(path);
+                Directory.Delete(directory);
+            }
+        }
+
+        [Test]
         public void FailedNestedCollectionDoesNotReturnAPartialCatalog()
         {
             var storage = new SessionStorage(readRemote: (uri, token) => uri.AbsolutePath == "/root.xml"
