@@ -805,6 +805,7 @@ namespace SuperPutty
             this.tsConnect.LayoutStyle = System.Windows.Forms.ToolStripLayoutStyle.HorizontalStackWithOverflow;
             this.tsConnect.Location = new System.Drawing.Point(0, 49);
             this.tsConnect.Name = "tsConnect";
+            this.tsConnect.ShowItemToolTips = true;
             this.tsConnect.Size = new System.Drawing.Size(1008, 25);
             this.tsConnect.Stretch = true;
             this.tsConnect.TabIndex = 5;
@@ -892,7 +893,7 @@ namespace SuperPutty
             this.toolStripButtonRunAsAdministrator.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
             this.toolStripButtonRunAsAdministrator.Name = "toolStripButtonRunAsAdministrator";
             this.toolStripButtonRunAsAdministrator.Text = "Run as administrator";
-            this.toolStripButtonRunAsAdministrator.ToolTipText = "Open the selected shell as administrator in a separate window";
+            this.toolStripButtonRunAsAdministrator.ToolTipText = "creates new eleveated window";
             this.toolStripButtonRunAsAdministrator.Visible = false;
             this.toolStripButtonRunAsAdministrator.Click += new System.EventHandler(this.toolStripButtonRunAsAdministrator_Click);
             //
