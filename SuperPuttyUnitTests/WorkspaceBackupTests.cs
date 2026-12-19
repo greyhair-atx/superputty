@@ -91,6 +91,7 @@ namespace SuperPuttyUnitTests
 
             var preview = Preview(archive);
             var conflicts = preview.SessionMerge.Conflicts.ToDictionary(conflict => conflict.SessionPath);
+            Assert.That(preview.Details, Does.Contain("Backup only").And.Contain("ops/replace").And.Contain("Current only"));
             Assert.That(conflicts.Keys, Is.EquivalentTo(new[] { "Ops/Keep", "Ops/Replace", "Ops/Copy" }));
             Assert.That(conflicts.Values.All(conflict => conflict.Choice == WorkspaceSessionMerge.Resolution.KeepCurrent), Is.True);
             Assert.That(conflicts.Values.All(conflict => conflict.ChangedFields.Contains("Host")), Is.True);
@@ -190,7 +191,13 @@ namespace SuperPuttyUnitTests
 
             var preview = Preview(archive);
             Assert.That(preview.CanRestoreWorkspace, Is.EqualTo(!invalidBeforeDockPanelValidation));
-            preview.ValidateLayouts(_ => throw new InvalidDataException("Unsupported layout version."));
+            int dockPanelChecks = 0;
+            preview.ValidateLayouts(_ =>
+            {
+                dockPanelChecks++;
+                throw new FormatException("Unsupported layout version.");
+            });
+            Assert.That(dockPanelChecks, Is.EqualTo(invalidBeforeDockPanelValidation ? 0 : 1));
             Assert.That(preview.LayoutProblems.Keys, Is.EqualTo(new[] { layout }));
             Assert.That(preview.CanRestoreWorkspace, Is.False);
             Assert.That(preview.SessionMerge.HasChanges, Is.True);

@@ -46,6 +46,17 @@ namespace SuperPuttyUnitTests.Scp
             }
         }
 
+        private sealed class RecordingListings : IBrowserModel
+        {
+            internal readonly ConcurrentQueue<string> Requests = new ConcurrentQueue<string>();
+
+            public ListDirectoryResult ListDirectory(SessionData session, BrowserFileInfo path)
+            {
+                Requests.Enqueue(path.Path);
+                return new ListDirectoryResult(path) { StatusCode = ResultStatusCode.Success };
+            }
+        }
+
         private static void WaitForListing(BrowserPresenter presenter, QueueContext context)
         {
             var elapsed = Stopwatch.StartNew();
@@ -97,6 +108,46 @@ namespace SuperPuttyUnitTests.Scp
                 presenter.Refresh();
                 Assert.AreEqual(BrowserState.Ready, presenter.ViewModel.BrowserState);
             }
+        }
+
+        [TestCase(null, "/shown", new[] { "/shown", "/shown" })]
+        [TestCase("/shown", "/shown", new[] { "/shown", "/shown", "/shown" })]
+        [TestCase("/next", "/shown", new[] { "/shown", "/next" })]
+        [TestCase("/next", "/next", new[] { "/shown", "/next", "/next" })]
+        public void TransferCompletionsCoalesceWithoutReturningToThePreviousDirectory(
+            string requestedPath, string destination, string[] expectedRequests)
+        {
+            var previous = SynchronizationContext.Current;
+            var context = new QueueContext();
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                var model = new RecordingListings();
+                using (var transfers = new FileTransferPresenter(new PscpOptions()))
+                using (var presenter = new BrowserPresenter("Remote", model, new SessionData(), transfers))
+                {
+                    presenter.LoadDirectory(RemoteBrowserModel.NewDirectory("/shown"));
+                    WaitForListing(presenter, context);
+                    if (requestedPath != null)
+                        presenter.LoadDirectory(RemoteBrowserModel.NewDirectory(requestedPath));
+
+                    var items = transfers.ViewModel.FileTransfers;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        items.Add(new FileTransferViewItem("session", "file" + i, destination)
+                        {
+                            Status = FileTransfer.Status.Complete
+                        });
+                        items.ResetItem(i);
+                    }
+
+                    context.Drain();
+                    WaitForListing(presenter, context);
+                    Assert.That(model.Requests.ToArray(), Is.EqualTo(expectedRequests));
+                    Assert.That(presenter.CurrentPath.Path, Is.EqualTo(expectedRequests.Last()));
+                }
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
         }
 
         [TestCase(null)]

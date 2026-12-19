@@ -20,6 +20,7 @@
  */
 using System;
 using log4net;
+using System.Collections.Generic;
 using System.ComponentModel;
 using SuperPutty.Data;
 using SuperPutty.Gui;
@@ -35,6 +36,9 @@ namespace SuperPutty.Scp
         private readonly CancellationTokenSource cancellation = new CancellationTokenSource();
         private volatile bool disposed;
         private BrowserFileInfo lastRequestedDirectory;
+        private readonly HashSet<string> pendingTransferRefreshes = new HashSet<string>(StringComparer.Ordinal);
+        private bool transferRefreshPosted;
+        private bool completingDirectoryLoad;
         private readonly TaskCompletionSource<string> firstLoad =
             new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         internal Task<string> FirstLoad { get { return firstLoad.Task; } }
@@ -78,19 +82,38 @@ namespace SuperPutty.Scp
         /// <param name="e">The <seealso cref="ListChangedEventArgs"/> items containing the type of change detected and the index of the item</param>
         private void FileTransfers_ListChanged(object sender, ListChangedEventArgs e)
         {
-            if (disposed || CurrentPath == null) return;
-            if (e.ListChangedType == ListChangedType.ItemChanged)
-            {
-                BindingList<FileTransferViewItem> list = (BindingList<FileTransferViewItem>)sender;
-                FileTransferViewItem item = list[e.NewIndex];
-                if (item.Status == FileTransfer.Status.Complete &&
-                    item.Target == this.CurrentPath.Path)
-                {
-                    Log.InfoFormat("Refreshing for FileTransferUpdate, path={0}", this.CurrentPath.Path);
+            if (disposed || e.ListChangedType != ListChangedType.ItemChanged || e.NewIndex < 0) return;
+            var list = (BindingList<FileTransferViewItem>)sender;
+            FileTransferViewItem item = list[e.NewIndex];
+            if (item.Status != FileTransfer.Status.Complete || String.IsNullOrEmpty(item.Target) ||
+                (item.Target != CurrentPath?.Path && item.Target != lastRequestedDirectory?.Path)) return;
 
-                    this.ViewModel.Context.Post((x) => this.Refresh(), null);
-                }
+            pendingTransferRefreshes.Add(item.Target);
+            if (BackgroundWorker.IsBusy || completingDirectoryLoad || transferRefreshPosted) return;
+
+            var context = this.ViewModel.Context;
+            if (context == null)
+            {
+                RefreshAfterTransfers();
+                return;
             }
+            transferRefreshPosted = true;
+            context.Post(_ =>
+            {
+                transferRefreshPosted = false;
+                RefreshAfterTransfers();
+            }, null);
+        }
+
+        private void RefreshAfterTransfers()
+        {
+            if (disposed || BackgroundWorker.IsBusy || completingDirectoryLoad || pendingTransferRefreshes.Count == 0)
+                return;
+
+            var directory = CurrentPath;
+            bool refresh = directory != null && pendingTransferRefreshes.Contains(directory.Path);
+            pendingTransferRefreshes.Clear();
+            if (refresh) LoadDirectory(directory);
         }
 
         #region Async Work
@@ -123,6 +146,18 @@ namespace SuperPutty.Scp
                 ReleaseWorker();
                 return;
             }
+
+            completingDirectoryLoad = true;
+            try { ApplyDirectoryResult(e); }
+            finally { completingDirectoryLoad = false; }
+            if (disposed) return;
+
+            RefreshAfterTransfers();
+            this.ViewModel.BrowserState = this.BackgroundWorker.IsBusy ? BrowserState.Working : BrowserState.Ready;
+        }
+
+        private void ApplyDirectoryResult(RunWorkerCompletedEventArgs e)
+        {
             if (e.Error != null)
             {
                 string msg = string.Format("System error while loading directory: {0}", e.Error.Message);
@@ -190,8 +225,6 @@ namespace SuperPutty.Scp
                         break;
                 }
             }
-            if (!disposed)
-                this.ViewModel.BrowserState = this.BackgroundWorker.IsBusy ? BrowserState.Working : BrowserState.Ready;
         }
 
         #endregion
@@ -209,6 +242,7 @@ namespace SuperPutty.Scp
             {
                 if (dir != null)
                 {
+                    pendingTransferRefreshes.Remove(dir.Path);
                     lastRequestedDirectory = dir;
                     this.ViewModel.BrowserState = BrowserState.Working;
                     Log.InfoFormat("LoadDirectory, path={0}", dir);

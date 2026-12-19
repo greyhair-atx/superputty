@@ -31,9 +31,22 @@ namespace SuperPuttyUnitTests
                 host.Controls.Add(dock);
                 first.Show(dock, DockState.Document);
                 second.Show(dock, DockState.Document);
-                var firstHandle = first.Handle;
-                var secondHandle = second.Handle;
+                _ = first.Handle;
+                _ = second.Handle;
                 int confirmationCount = 0, prepareCount = 0;
+                int closingCount = 0, closedCount = 0;
+                first.FormClosing += (sender, args) =>
+                {
+                    Assert.AreSame(dock, second.DockPanel);
+                    closingCount++;
+                };
+                second.FormClosing += (sender, args) =>
+                {
+                    Assert.AreSame(dock, first.DockPanel);
+                    closingCount++;
+                };
+                first.FormClosed += (sender, args) => closedCount++;
+                second.FormClosed += (sender, args) => closedCount++;
 
                 bool closed = frmSuperPutty.TryCloseLayoutContents(dock, count =>
                 {
@@ -48,6 +61,8 @@ namespace SuperPuttyUnitTests
                 Assert.AreEqual(1, confirmationCount);
                 Assert.AreEqual(approve ? 1 : 0, prepareCount);
                 Assert.AreEqual(0, first.PromptCount, "Layout confirmation must replace per-tab prompts.");
+                Assert.AreEqual(closed ? 2 : 0, closingCount);
+                Assert.AreEqual(closed ? 2 : 0, closedCount);
                 if (closed) Assert.AreEqual(0, dock.Contents.Count);
                 else
                 {
@@ -57,23 +72,62 @@ namespace SuperPuttyUnitTests
             }
         }
 
-        [Test]
-        public void ALayoutCloseVetoLeavesTheWindowAttached()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ALayoutCloseVetoLeavesEveryWindowAttachedAndAllowsRetry(bool legacyCloseHandler)
         {
             using (var host = new Form())
             using (var theme = new OutlinedVS2015LightTheme())
             using (var dock = new DockPanel { Theme = theme })
             using (var terminal = new TestPanel(SessionConnectionState.Connected))
+            using (var tool = new ToolWindow())
             {
                 host.Controls.Add(dock);
                 terminal.Show(dock, DockState.Document);
-                var handle = terminal.Handle;
-                terminal.FormClosing += (sender, args) => args.Cancel = true;
+                tool.Show(dock, DockState.DockRight);
+                _ = terminal.Handle;
+                _ = tool.Handle;
+                bool cancel = true;
+                int closeChecks = 0;
+                int closedTabs = 0;
+                terminal.FormClosing += (sender, args) => closeChecks++;
+                terminal.FormClosed += (sender, args) => closedTabs++;
+                if (legacyCloseHandler) tool.Closing += (sender, args) => args.Cancel = cancel;
+                else tool.FormClosing += (sender, args) => args.Cancel = cancel;
 
                 Assert.False(frmSuperPutty.TryCloseLayoutContents(dock, count => true, () => true));
 
+                Assert.AreEqual(1, closeChecks);
+                Assert.AreEqual(0, closedTabs);
                 Assert.False(terminal.IsDisposed);
                 Assert.AreSame(dock, terminal.DockPanel);
+                Assert.AreSame(dock, tool.DockPanel);
+
+                cancel = false;
+                Assert.True(frmSuperPutty.TryCloseLayoutContents(dock, count => true, () => true));
+                Assert.AreEqual(2, closeChecks);
+                Assert.AreEqual(1, closedTabs);
+                Assert.AreEqual(0, dock.Contents.Count);
+            }
+        }
+
+        [Test]
+        public void ASessionOpenedByACloseHandlerKeepsTheCurrentWorkspaceOpen()
+        {
+            using (var host = new Form())
+            using (var theme = new OutlinedVS2015LightTheme())
+            using (var dock = new DockPanel { Theme = theme })
+            using (var existing = new TestPanel(SessionConnectionState.Connected))
+            using (var added = new TestPanel(SessionConnectionState.Connected))
+            {
+                host.Controls.Add(dock);
+                existing.Show(dock, DockState.Document);
+                existing.FormClosing += (sender, args) => added.Show(dock, DockState.Document);
+
+                Assert.False(frmSuperPutty.TryCloseLayoutContents(dock, count => true, () => true));
+                Assert.AreSame(dock, existing.DockPanel);
+                Assert.AreSame(dock, added.DockPanel);
+                Assert.AreEqual(2, dock.Contents.Count);
             }
         }
 

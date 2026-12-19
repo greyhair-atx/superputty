@@ -52,7 +52,8 @@ namespace SuperPutty.Data
             {
                 foreach (var change in Changes.Where(change => change.After != null && IsLayout(change.Name)))
                 {
-                    try { LayoutStorage.ValidateContent(change.After, validateLayout); }
+                    // Preview already checked the XML structure and allocation limits.
+                    try { LayoutStorage.ValidateDockPanelContent(change.After, validateLayout); }
                     catch (InvalidDataException ex) { layoutProblems[change.Name] = ex.Message; }
                 }
             }
@@ -171,11 +172,12 @@ namespace SuperPutty.Data
                     }
                     if (after.Length > EntryLimit(name)) throw new InvalidDataException("Restored preferences exceed the supported size.");
                 }
+                var change = new Change(name, destination, before, after);
                 if (Names.Equals(name, Sessions))
-                    sessionMerge = DescribeSessions(details, before, after, paths, out mergeUnavailable);
+                    sessionMerge = DescribeSessions(details, change, paths, out mergeUnavailable);
                 if (Names.Equals(name, Docking) && after != null)
                     SessionDockingHistory.ReadSnapshot(after);
-                changes.Add(new Change(name, destination, before, after));
+                changes.Add(change);
             }
             if (paths.Count > 0) DescribeList(details, "Paths to check", paths);
             return new RestorePlan(folder, preferencesPath, changes, details.ToString(), sessionMerge, mergeUnavailable, layoutProblems);
@@ -320,11 +322,11 @@ namespace SuperPutty.Data
                 throw new IOException("A workspace file changed after the preview. Open the archive again to review the latest files.\n\n" + change.Path);
         }
 
-        private static WorkspaceSessionMerge DescribeSessions(StringBuilder details, byte[] before, byte[] after,
+        private static WorkspaceSessionMerge DescribeSessions(StringBuilder details, Change change,
             List<string> paths, out string mergeUnavailable)
         {
             mergeUnavailable = null;
-            var restored = ReadSessionEntries(after, out int incomingCollections);
+            var restored = ReadSessionEntries(change.After, out int incomingCollections);
             if (incomingCollections > 0)
                 details.AppendLine("The restored catalog includes external session collections. Their contents are unavailable in this preview.");
             var keyNotices = new Dictionary<string, string>(Names);
@@ -338,25 +340,30 @@ namespace SuperPutty.Data
 
             SortedList<string, SessionData> existing;
             int collections;
-            try { existing = ReadSessionEntries(before, out collections); }
+            try { existing = ReadSessionEntries(change.Before, out collections); }
             catch (Exception ex) when (IsWorkspaceError(ex))
             {
                 details.AppendLine("The existing session catalog could not be compared. Restore will replace the entire catalog.");
                 DescribeList(details, "Restored sessions", restored.Keys);
-                if (after != null) mergeUnavailable = "Merge requires a readable current session catalog.";
+                if (change.After != null) mergeUnavailable = "Merge requires a readable current session catalog.";
                 return null;
             }
-            DescribeList(details, "Sessions added", restored.Keys.Except(existing.Keys, Names), always: true);
-            DescribeList(details, "Sessions updated", restored.Keys.Where(id => existing.TryGetValue(id, out var old) &&
-                WorkspaceSessionMerge.Differences(old, restored[id]).Any()), always: true);
-            DescribeList(details, "Sessions removed", existing.Keys.Except(restored.Keys, Names), always: true);
-            if (collections > 0 && SharedFile.Hash(before) != SharedFile.Hash(after))
-                details.AppendLine("The session catalog being replaced has " + collections + " external collection reference(s).");
-            if (after == null) return null;
-            if (collections == 0 && incomingCollections == 0) return new WorkspaceSessionMerge(existing, restored, keyNotices);
 
-            mergeUnavailable = "Catalogs with external session collections require a full restore.";
-            return null;
+            var merge = change.After != null && collections == 0 && incomingCollections == 0
+                ? new WorkspaceSessionMerge(existing, restored, keyNotices) : null;
+            var added = merge == null ? restored.Keys.Except(existing.Keys, Names)
+                : merge.Additions.Select(addition => addition.Backup.SessionId);
+            var updated = merge == null ? restored.Keys.Where(id => existing.TryGetValue(id, out var old) &&
+                WorkspaceSessionMerge.Differences(old, restored[id]).Any())
+                : merge.Conflicts.Select(conflict => conflict.Backup.SessionId);
+            DescribeList(details, "Sessions added", added, always: true);
+            DescribeList(details, "Sessions updated", updated, always: true);
+            DescribeList(details, "Sessions removed", existing.Keys.Except(restored.Keys, Names), always: true);
+            if (collections > 0 && change.HasChanges)
+                details.AppendLine("The session catalog being replaced has " + collections + " external collection reference(s).");
+            if (change.After != null && merge == null)
+                mergeUnavailable = "Catalogs with external session collections require a full restore.";
+            return merge;
         }
 
         private static SortedList<string, SessionData> ReadSessionEntries(byte[] bytes, out int collections)

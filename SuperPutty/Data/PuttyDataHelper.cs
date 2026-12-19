@@ -30,11 +30,10 @@ namespace SuperPutty.Data
         public static List<string> GetSessionNames()
         {
             List<string> names = new List<string> {SessionEmptySettings};
-            RegistryKey key = RootAppKey;
-            if (key != null)
+            using (RegistryKey key = RootAppKey)
             {
-                string[] savedSessionNames = key.GetSubKeyNames();
-                names.AddRange(savedSessionNames.Select(HttpUtility.UrlDecode));
+                if (key != null)
+                    names.AddRange(key.GetSubKeyNames().Select(HttpUtility.UrlDecode));
             }
 
             if (!names.Contains(SessionDefaultSettings))

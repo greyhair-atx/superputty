@@ -120,6 +120,7 @@ namespace SuperPutty
             // setup connection bar
             this.tbTxtBoxPassword.TextBox.PasswordChar = '*';
             this.tbComboProtocol.SelectedIndexChanged += this.tbComboProtocol_SelectedIndexChanged;
+            this.tbComboSession.DropDown += (sender, args) => this.RefreshToolbarProfiles();
             this.RefreshConnectionToolbarData();
 
             // version in status bar
@@ -1343,11 +1344,7 @@ namespace SuperPutty
             var active = new HashSet<ToolWindowDocument>(panel.Contents.OfType<ToolWindowDocument>().Where(NeedsLayoutCloseConfirmation));
             if (active.Count > 0 && !confirm(active.Count)) return false;
             if (!prepare()) return false;
-            // A modal confirmation can pump callbacks. A session opened during
-            // the prompt needs its own confirmation before it can be closed.
-            if (panel.Contents.OfType<ToolWindowDocument>().Any(doc => NeedsLayoutCloseConfirmation(doc) && !active.Contains(doc)))
-                return false;
-            return CloseLayoutContents(panel);
+            return CloseLayoutContents(panel, active);
         }
 
         private static bool NeedsLayoutCloseConfirmation(ToolWindowDocument doc)
@@ -1357,19 +1354,28 @@ namespace SuperPutty
                 terminal.AppPanel.ConnectionState != SessionConnectionState.Disconnected);
         }
 
-        private static bool CloseLayoutContents(DockPanel panel)
+        private static bool CloseLayoutContents(DockPanel panel, HashSet<ToolWindowDocument> confirmedSessions = null)
         {
-            var contents = panel.Contents.OfType<DockContent>().ToArray();
-            if (contents.Any(content => !content.CloseButton)) return false;
-            foreach (DockContent content in contents)
+            var windows = panel.Contents.OfType<ToolWindow>().ToArray();
+            bool CanClose(ToolWindow window) => !window.IsDisposed && window.DockPanel == panel && window.CloseButton &&
+                (confirmedSessions == null || !(window is ToolWindowDocument session) ||
+                    confirmedSessions.Contains(session) || !NeedsLayoutCloseConfirmation(session));
+
+            if (windows.Length != panel.Contents.Count || windows.Any(window => !CanClose(window))) return false;
+            foreach (var window in windows)
             {
-                if (content.IsDisposed || content.DockPanel != panel) continue;
-                if (content is ctlPuttyPanel terminal) terminal.CloseWithoutConfirmation();
-                else content.Close();
-                // If a close handler vetoed the operation, keep its window in
-                // the workspace and stop before loading another layout.
-                if (!content.IsDisposed && content.DockPanel == panel) return false;
+                if (!CanClose(window) || !window.PrepareLayoutClose()) return false;
             }
+
+            // Closing handlers can pump callbacks that add windows or start sessions.
+            if (windows.Length != panel.Contents.Count || windows.Any(window => !CanClose(window))) return false;
+            foreach (var window in windows)
+            {
+                if (window.IsDisposed || window.DockPanel != panel) continue;
+                window.CloseAfterLayoutApproval();
+                if (!window.IsDisposed && window.DockPanel == panel) return false;
+            }
+            if (panel.Contents.Count != 0) return false;
             foreach (FloatWindow floating in panel.FloatWindows.ToArray()) floating.Dispose();
             return true;
         }
@@ -1679,6 +1685,7 @@ namespace SuperPutty
 
 
         private string suggestedLocalSessionName;
+        private string[] toolbarProfileNames = Array.Empty<string>();
 
         private void tbBtnConnect_Click(object sender, EventArgs e)
         {
@@ -1718,22 +1725,15 @@ namespace SuperPutty
 
         void TryConnectFromToolbar()
         {
-            String protoString = (string)this.tbComboProtocol.SelectedItem;
-            if (String.IsNullOrEmpty(protoString))
-            {
-                return;
-            }
+            if (!TryGetSelectedToolbarProtocol(out var selectedProtocol)) return;
 
-            bool isScp = "SCP" == protoString;
-            ConnectionProtocol selectedProtocol = isScp
-                ? ConnectionProtocol.SCP
-                : (ConnectionProtocol)Enum.Parse(typeof(ConnectionProtocol), protoString);
+            bool isScp = selectedProtocol == ConnectionProtocol.SCP;
             bool isLocalConsole = ConsoleApplicationPanel.Supports(selectedProtocol);
             String hostOrName = this.tbTxtBoxHost.Text == null ? "" : this.tbTxtBoxHost.Text.Trim();
 
             if (isLocalConsole && String.IsNullOrEmpty(hostOrName))
             {
-                this.SuggestLocalSessionName(true);
+                this.SuggestLocalSessionName(selectedProtocol, true);
                 hostOrName = this.tbTxtBoxHost.Text.Trim();
             }
 
@@ -1746,7 +1746,7 @@ namespace SuperPutty
                 }
                 else
                 {
-                    bool isVnc = "VNC" == protoString;
+                    bool isVnc = selectedProtocol == ConnectionProtocol.VNC;
                     HostConnectionString connStr = new HostConnectionString(hostOrName, isVnc);
                     ConnectionProtocol protocol = isScp
                         ? ConnectionProtocol.SCP
@@ -1765,11 +1765,10 @@ namespace SuperPutty
                 }
 
                 SuperPuTTY.OpenSession(new SessionDataStartInfo { Session = session, UseScp = isScp });
-                RefreshConnectionToolbarData();
 
                 if (isLocalConsole)
                 {
-                    this.SuggestLocalSessionName(true);
+                    this.SuggestLocalSessionName(selectedProtocol, true);
                 }
             }
         }
@@ -1781,7 +1780,7 @@ namespace SuperPutty
             if (isLocalConsole)
             {
                 this.toolStripLabel2.Text = "Name";
-                this.SuggestLocalSessionName(false);
+                this.SuggestLocalSessionName(protocol, false);
             }
             else
             {
@@ -1801,14 +1800,8 @@ namespace SuperPutty
             return Enum.TryParse(selected, out protocol);
         }
 
-        private void SuggestLocalSessionName(bool force)
+        private void SuggestLocalSessionName(ConnectionProtocol protocol, bool force)
         {
-            ConnectionProtocol protocol;
-            if (!this.TryGetSelectedToolbarProtocol(out protocol) || !ConsoleApplicationPanel.Supports(protocol))
-            {
-                return;
-            }
-
             if (!force &&
                 !String.IsNullOrWhiteSpace(this.tbTxtBoxHost.Text) &&
                 !String.Equals(this.tbTxtBoxHost.Text, this.suggestedLocalSessionName, StringComparison.Ordinal))
@@ -1906,13 +1899,25 @@ namespace SuperPutty
                     this.tbComboProtocol_SelectedIndexChanged(this.tbComboProtocol, EventArgs.Empty);
             }
 
-            String prevSession = (string)this.tbComboSession.SelectedItem;
-            this.tbComboSession.Items.Clear();
-            foreach (string sessionName in PuttyDataHelper.GetSessionNames())
+            this.RefreshToolbarProfiles();
+        }
+
+        private void RefreshToolbarProfiles()
+        {
+            var names = PuttyDataHelper.GetSessionNames().ToArray();
+            if (this.toolbarProfileNames.SequenceEqual(names, StringComparer.Ordinal)) return;
+
+            string selection = this.tbComboSession.SelectedItem as string;
+            this.tbComboSession.BeginUpdate();
+            try
             {
-                this.tbComboSession.Items.Add(sessionName);
+                this.tbComboSession.Items.Clear();
+                this.tbComboSession.Items.AddRange(names);
+                this.tbComboSession.SelectedItem = selection != null && this.tbComboSession.Items.Contains(selection)
+                    ? selection : PuttyDataHelper.SessionEmptySettings;
+                this.toolbarProfileNames = names;
             }
-            this.tbComboSession.SelectedItem = prevSession ?? PuttyDataHelper.SessionEmptySettings;
+            finally { this.tbComboSession.EndUpdate(); }
         }
 
         private void toolStripButtonClearFields_Click(object sender, EventArgs e)

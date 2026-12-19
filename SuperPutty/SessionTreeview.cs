@@ -152,7 +152,7 @@ namespace SuperPutty
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
-            if (!e.Cancel && !FlushPendingSessionSave())
+            if (!e.Cancel && !LayoutCloseApproved && !FlushPendingSessionSave())
             {
                 e.Cancel = true;
                 MessageBox.Show(this, "The moved sessions could not be saved.\n\n" + sessionSaveError,

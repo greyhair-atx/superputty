@@ -347,10 +347,10 @@ namespace SuperPutty
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             // Identify the clicked tab before external FormClosing handlers run.
-            bool middleClick = e.CloseReason == CloseReason.UserClosing &&
+            bool middleClick = !IsLayoutClose && e.CloseReason == CloseReason.UserClosing &&
                 SuperPutty.Gui.Docking.TabCloseMouseFilter.IsUnconfirmedMiddleClick(this);
             base.OnFormClosing(e);
-            if (!e.Cancel && !closeWithoutConfirmation &&
+            if (!e.Cancel && !closeWithoutConfirmation && !IsLayoutClose &&
                 !middleClick &&
                 e.CloseReason == CloseReason.UserClosing &&
                 !(SuperPuTTY.MainForm != null && SuperPuTTY.MainForm.IsShuttingDown) &&

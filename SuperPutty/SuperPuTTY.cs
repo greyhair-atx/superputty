@@ -643,16 +643,36 @@ namespace SuperPutty
 
         internal static bool SessionPathExists(string id)
         {
-            return sessionsMap.ContainsKey(id) || sessionsMap.Keys.Any(key =>
-                key.StartsWith(id + "/", StringComparison.OrdinalIgnoreCase));
+            return sessionsMap.ContainsKey(id) || SessionsBelow(id).Any();
         }
 
         internal static bool SessionPathConflicts(string id, SessionData except = null)
         {
-            return sessionsMap.Any(pair => !Object.ReferenceEquals(pair.Value, except) &&
-                (String.Equals(pair.Key, id, StringComparison.OrdinalIgnoreCase) ||
-                 pair.Key.StartsWith(id + "/", StringComparison.OrdinalIgnoreCase) ||
-                 id.StartsWith(pair.Key + "/", StringComparison.OrdinalIgnoreCase)));
+            for (string path = id; path != null; path = SessionData.GetSessionParentId(path))
+            {
+                if (sessionsMap.TryGetValue(path, out var session) && !Object.ReferenceEquals(session, except))
+                    return true;
+            }
+            return SessionsBelow(id).Any(session => !Object.ReferenceEquals(session, except));
+        }
+
+        private static IEnumerable<SessionData> SessionsBelow(string folder)
+        {
+            string prefix = folder + "/";
+            var catalog = sessionsMap;
+            int first = 0;
+            int end = catalog.Count;
+            while (first < end)
+            {
+                int middle = first + (end - first) / 2;
+                if (catalog.Comparer.Compare(catalog.Keys[middle], prefix) < 0)
+                    first = middle + 1;
+                else
+                    end = middle;
+            }
+            for (int index = first; index < catalog.Count &&
+                catalog.Keys[index].StartsWith(prefix, StringComparison.OrdinalIgnoreCase); index++)
+                yield return catalog.Values[index];
         }
 
         internal static void SaveSessionChanges(SessionData session, SessionData edited, Action persistSessions)
@@ -714,8 +734,7 @@ namespace SuperPutty
         internal static List<SessionData> GetSessionsInFolder(string folder)
         {
             if (String.IsNullOrWhiteSpace(folder)) throw new ArgumentException("A folder path is required.");
-            return GetAllSessions().Where(session => session.SessionId.StartsWith(folder + "/",
-                StringComparison.OrdinalIgnoreCase)).ToList();
+            return SessionsBelow(folder).ToList();
         }
 
         private static void ChangeSessionIds(IDictionary<SessionData, string> renamed)
@@ -965,10 +984,7 @@ namespace SuperPutty
                 session.SessionId.Split('/').Any(String.IsNullOrWhiteSpace))
                 throw new ArgumentException("A session requires a valid ID and name.");
             bool success = false;
-            bool conflict = GetSessionById(session.SessionId) != null || SessionPathExists(session.SessionId);
-            for (string parent = SessionData.GetSessionParentId(session.SessionId); !conflict && parent != null;
-                parent = SessionData.GetSessionParentId(parent))
-                conflict = sessionsMap.ContainsKey(parent);
+            bool conflict = GetSessionById(session.SessionId) != null || SessionPathConflicts(session.SessionId);
             if (!conflict)
             {
                 Log.InfoFormat($"Added Session, id={session.SessionId}");
@@ -1335,42 +1351,95 @@ namespace SuperPutty
                 throw new ArgumentNullException("persistSessions");
             }
 
-            List<SessionData> addedSessions = new List<SessionData>();
-            Dictionary<SessionData, string[]> originalNames = sessions.ToDictionary(
-                session => session,
-                session => new[] { session.SessionId, session.SessionName });
+            var incoming = sessions.ToArray();
+            var originalNames = incoming.ToDictionary(session => session,
+                session => (Id: session.SessionId, Name: session.SessionName));
+            var staged = new Dictionary<string, SessionData>(sessionsMap, StringComparer.OrdinalIgnoreCase);
+            var existing = new HashSet<SessionData>(staged.Values);
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in staged.Keys)
+                AddSessionFolderPaths(path, folders);
 
+            var destinations = new string[incoming.Length];
+            for (int i = 0; i < incoming.Length; i++)
+            {
+                SessionData session = incoming[i];
+                if (existing.Contains(session))
+                    throw new InvalidOperationException("An imported session is already in the catalog.");
+                string path = SessionData.CombineSessionIds(folder, session.SessionId);
+                if (String.IsNullOrWhiteSpace(path) || path.Split('/').Any(String.IsNullOrWhiteSpace))
+                    throw new ArgumentException("A session requires a valid ID and name.", nameof(sessions));
+                string destination = MakeUniqueSessionId(path, id => staged.ContainsKey(id) || folders.Contains(id));
+                if (staged.ContainsKey(destination) || folders.Contains(destination) ||
+                    HasSessionAncestor(destination, staged))
+                    throw new InvalidOperationException("Could not add imported session '" + destination + "'.");
+                destinations[i] = destination;
+                staged.Add(destination, session);
+                AddSessionFolderPaths(destination, folders);
+            }
+
+            var originalMap = sessionsMap;
+            var updatedMap = new SortedList<string, SessionData>(staged, StringComparer.OrdinalIgnoreCase);
+            int originalCount = sessionsList.Count;
+            int updatedCount = 0;
+            bool notify = sessionsList.RaiseListChangedEvents;
+            bool updating = IsUpdatingSessionCatalog;
             try
             {
-                foreach (SessionData session in sessions)
+                IsUpdatingSessionCatalog = true;
+                sessionsList.RaiseListChangedEvents = false;
+                for (int i = 0; i < incoming.Length; i++)
                 {
-                    // Prepend the destination folder and avoid collisions with existing sessions
-                    // and sessions added earlier in this import.
-                    session.SessionId = MakeUniqueSessionId(SessionData.CombineSessionIds(folder, session.SessionId));
-                    session.SessionName = SessionData.GetSessionNameFromId(session.SessionId);
-                    if (!AddSession(session))
-                    {
-                        throw new InvalidOperationException("Could not add imported session '" + session.SessionId + "'.");
-                    }
-                    addedSessions.Add(session);
+                    SessionData session = incoming[i];
+                    string destination = destinations[i];
+                    string name = SessionData.GetSessionNameFromId(destination);
+                    updatedCount++;
+                    session.SessionId = destination;
+                    session.SessionName = name;
+                    if (!String.Equals(session.SessionId, destination, StringComparison.Ordinal) ||
+                        !String.Equals(session.SessionName, name, StringComparison.Ordinal))
+                        throw new InvalidOperationException("An imported session name or ID change was canceled.");
+                    sessionsList.Add(session);
                 }
-
+                sessionsMap = updatedMap;
                 await persistSessions();
-                Log.InfoFormat($"Imported {sessions.Count} sessions into {folder}");
+                Log.InfoFormat($"Imported {incoming.Length} sessions into {folder}");
             }
             catch
             {
-                foreach (SessionData session in addedSessions)
+                sessionsMap = originalMap;
+                while (sessionsList.Count > originalCount)
+                    sessionsList.RemoveAt(sessionsList.Count - 1);
+                for (int i = 0; i < updatedCount; i++)
                 {
-                    RemoveSession(session.SessionId);
-                }
-                foreach (KeyValuePair<SessionData, string[]> original in originalNames)
-                {
-                    original.Key.SessionId = original.Value[0];
-                    original.Key.SessionName = original.Value[1];
+                    SessionData session = incoming[i];
+                    var original = originalNames[session];
+                    session.SessionName = original.Name;
+                    session.SessionId = original.Id;
                 }
                 throw;
             }
+            finally
+            {
+                IsUpdatingSessionCatalog = updating;
+                sessionsList.RaiseListChangedEvents = notify;
+                if (notify && updatedCount > 0) sessionsList.ResetAfterSave();
+            }
+        }
+
+        private static void AddSessionFolderPaths(string path, HashSet<string> folders)
+        {
+            for (string parent = SessionData.GetSessionParentId(path); parent != null && folders.Add(parent);
+                parent = SessionData.GetSessionParentId(parent)) { }
+        }
+
+        private static bool HasSessionAncestor(string path, IDictionary<string, SessionData> catalog)
+        {
+            for (string parent = SessionData.GetSessionParentId(path); parent != null; parent = SessionData.GetSessionParentId(parent))
+            {
+                if (catalog.ContainsKey(parent)) return true;
+            }
+            return false;
         }
 
         internal static bool IsScpSession(SessionData session)
@@ -1407,11 +1476,16 @@ namespace SuperPutty
         /// <returns>A string containing a unique sessionID</returns>
         public static string MakeUniqueSessionId(string sessionId)
         {
+            return MakeUniqueSessionId(sessionId, SessionPathExists);
+        }
+
+        private static string MakeUniqueSessionId(string sessionId, Func<string, bool> pathExists)
+        {
             string newSessionId = sessionId;
 
             for (int i = 1; i < 1000; i++)
             {
-                if (!SessionPathExists(newSessionId))
+                if (!pathExists(newSessionId))
                 {
                     break;
                 }                

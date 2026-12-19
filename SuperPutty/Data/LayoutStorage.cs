@@ -93,14 +93,28 @@ namespace SuperPutty.Data
                     if (singletonNames.Contains(name) && !seenSingletons.Add(name))
                         throw new InvalidDataException("A singleton tool window appears more than once in the layout.");
                 }
-                validateLayout?.Invoke(content);
-                return content;
             }
-            catch (Exception ex) when (ex is XmlException || ex is ArgumentException || ex is InvalidOperationException ||
-                ex is FormatException || ex is OverflowException || ex is IndexOutOfRangeException || ex is NullReferenceException)
+            catch (Exception ex) when (IsLayoutFormatError(ex))
             {
                 throw new InvalidDataException("The DockPanel layout is invalid or uses an unsupported format.", ex);
             }
+            ValidateDockPanelContent(content, validateLayout);
+            return content;
+        }
+
+        internal static void ValidateDockPanelContent(byte[] content, Action<byte[]> validateLayout)
+        {
+            try { validateLayout?.Invoke(content); }
+            catch (Exception ex) when (IsLayoutFormatError(ex))
+            {
+                throw new InvalidDataException("The DockPanel layout is invalid or uses an unsupported format.", ex);
+            }
+        }
+
+        private static bool IsLayoutFormatError(Exception ex)
+        {
+            return ex is XmlException || ex is ArgumentException || ex is InvalidOperationException ||
+                ex is FormatException || ex is OverflowException || ex is IndexOutOfRangeException || ex is NullReferenceException;
         }
 
         internal static LayoutLoadResult LoadValidated(string filePath, Action<byte[]> validateLayout)

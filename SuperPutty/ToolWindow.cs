@@ -19,6 +19,8 @@
  * THE SOFTWARE.
  */
 
+using System.ComponentModel;
+using System.Windows.Forms;
 using SuperPutty.Gui;
 using WeifenLuo.WinFormsUI.Docking;
 
@@ -26,11 +28,57 @@ namespace SuperPutty
 {
     public partial class ToolWindow : DockContent
     {
+        private bool checkingLayoutClose;
+        protected bool LayoutCloseApproved { get; private set; }
+        protected bool IsLayoutClose { get { return checkingLayoutClose || LayoutCloseApproved; } }
+
         public ToolWindow()
         {
             InitializeComponent();
 
             ThemeManager.Apply(this);
+        }
+
+        internal bool PrepareLayoutClose()
+        {
+            if (IsLayoutClose || OwnedForms.Length > 0 || MdiChildren.Length > 0) return false;
+
+            checkingLayoutClose = true;
+            try
+            {
+                var args = new FormClosingEventArgs(CloseReason.UserClosing, !Validate(true));
+                OnClosing(args);
+                OnFormClosing(args);
+                return !args.Cancel;
+            }
+            finally { checkingLayoutClose = false; }
+        }
+
+        internal void CloseAfterLayoutApproval()
+        {
+            var autoValidate = AutoValidate;
+            LayoutCloseApproved = true;
+            try
+            {
+                // Validation and close handlers have already run for every window.
+                AutoValidate = AutoValidate.Disable;
+                Close();
+            }
+            finally
+            {
+                LayoutCloseApproved = false;
+                if (!IsDisposed) AutoValidate = autoValidate;
+            }
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            if (!LayoutCloseApproved) base.OnClosing(e);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!LayoutCloseApproved) base.OnFormClosing(e);
         }
     }
 }

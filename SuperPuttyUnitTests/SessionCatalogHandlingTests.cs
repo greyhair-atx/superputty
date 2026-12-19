@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -140,6 +141,71 @@ namespace SuperPuttyUnitTests
             using (var dock = new DockPanel())
             using (var view = new SessionTreeview(dock))
                 Assert.AreEqual(2, Root(view).Nodes.Count);
+        }
+
+        [Test]
+        public void PathChecksUseCaseInsensitiveFolderBoundariesAndIgnoreOnlyTheSelectedSession()
+        {
+            var child = Session("Ops/A");
+            var sibling = Session("Ops-/Elsewhere");
+            var other = Session("Ops2/Other");
+            App.ReplaceSessionCatalog(new[] { child, sibling, other });
+
+            Assert.That(App.GetSessionsInFolder("ops"), Is.EqualTo(new[] { child }));
+            Assert.That(App.SessionPathExists("oPs"), Is.True);
+            Assert.That(App.SessionPathExists("OP"), Is.False);
+            Assert.That(App.SessionPathConflicts("ops", child), Is.False);
+            Assert.That(App.SessionPathConflicts("ops/a/child"), Is.True);
+            Assert.That(App.SessionPathConflicts("ops/a/child", child), Is.False);
+            Assert.That(App.SessionPathConflicts("ops/AB"), Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ImportPublishesOneTreeUpdateAndRollsBackFailedSaves(bool failSave)
+        {
+            var saved = Session("Imported/Server");
+            App.ReplaceSessionCatalog(new[] { saved });
+            var first = Session("server");
+            var second = Session("Server");
+            var incoming = new List<SessionData> { first, second };
+            var notifications = new List<ListChangedType>();
+            ListChangedEventHandler onChange = (sender, args) => notifications.Add(args.ListChangedType);
+            App.Sessions.ListChanged += onChange;
+            try
+            {
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    Root(view).Nodes.Add("Empty", "Empty");
+                    void Persist()
+                    {
+                        Assert.That(notifications, Is.Empty);
+                        Assert.That(App.GetSessionById("Imported/server-1"), Is.SameAs(first));
+                        Assert.That(App.GetSessionById("Imported/Server-2"), Is.SameAs(second));
+                        if (failSave)
+                        {
+                            incoming.Clear();
+                            throw new IOException("Save failed.");
+                        }
+                    }
+
+                    if (failSave)
+                    {
+                        Assert.Throws<IOException>(() => App.ImportSessions(incoming, "Imported", Persist));
+                        Assert.That(first.SessionId, Is.EqualTo("server"));
+                        Assert.That(second.SessionId, Is.EqualTo("Server"));
+                        Assert.That(App.GetAllSessions(), Is.EqualTo(new[] { saved }));
+                    }
+                    else
+                        App.ImportSessions(incoming, "Imported", Persist);
+
+                    Assert.That(notifications, Is.EqualTo(new[] { ListChangedType.Reset }));
+                    Assert.That(Root(view).Nodes["Empty"], Is.Not.Null);
+                    Assert.That(Root(view).Nodes["Imported"].Nodes.Count, Is.EqualTo(failSave ? 1 : 3));
+                }
+            }
+            finally { App.Sessions.ListChanged -= onChange; }
         }
 
         [TestCase("Folder", "folder/Child")]
