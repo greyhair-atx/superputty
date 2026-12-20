@@ -306,7 +306,7 @@ namespace SuperPutty.Data
             }
         }
 
-        internal static void DeleteFiles(string filePath)
+        internal static void DeleteFiles(string filePath, Action beforeCommit = null)
         {
             using (SharedFile.Lock(filePath))
             {
@@ -322,6 +322,7 @@ namespace SuperPutty.Data
                         catch (DirectoryNotFoundException) { continue; }
                         staged.Add(new KeyValuePair<string, string>(source, removed));
                     }
+                    beforeCommit?.Invoke();
                 }
                 catch (Exception failure)
                 {

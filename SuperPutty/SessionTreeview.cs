@@ -56,6 +56,7 @@ namespace SuperPutty
         public const string SessionIdDelim = "/";
         public const string ImageKeySession = "computer";
         public const string ImageKeyFolder = "folder";
+        private const int RootLabelMaxLength = 260; // Windows tree-view display limit.
 
         private DockPanel m_DockPanel;
         private bool isRenamingNode;
@@ -63,11 +64,29 @@ namespace SuperPutty
         private string sessionSaveError;
         private readonly System.Windows.Forms.Timer searchTimer;
         private readonly ErrorProvider searchError;
+        private string searchMode;
+        private string searchQuery = String.Empty;
+        private bool foldersFirst;
         private bool showingSearchResults;
         TreeNode nodeRoot;
         ImageList imgIcons = new ImageList();
         Func<SessionData, bool> filter;
         private readonly HashSet<SessionData> subscribedSessions = new HashSet<SessionData>();
+
+        private static string RootLabel
+        {
+            get
+            {
+                string label = SuperPuTTY.Settings.SessionsTreeRootLabel?.Trim();
+                if (String.IsNullOrEmpty(label)) return "/root";
+                if (label.Length <= RootLabelMaxLength) return label;
+
+                // A label saved by an earlier build may cross the limit within a Unicode character.
+                int length = RootLabelMaxLength;
+                if (Char.IsHighSurrogate(label[length - 1])) length--;
+                return label.Substring(0, length);
+            }
+        }
 
         public SessionData SelectedSession
         {
@@ -97,7 +116,6 @@ namespace SuperPutty
             this.searchError.SetIconPadding(this.txtSearch, -18);
             this.searchTimer.Tick += this.searchTimer_Tick;
             this.txtSearch.TextChanged += this.txtSearch_TextChanged;
-            this.treeView1.TreeViewNodeSorter = this;
             this.treeView1.HideSelection = false;
             if (SuperPuTTY.Images != null)
             {
@@ -116,7 +134,7 @@ namespace SuperPutty
         {
             if (SuperPuTTY.Settings.ExpandSessionsTreeOnStartup)
             {
-                nodeRoot.ExpandAll();
+                ExpandPopulatedFolders(nodeRoot);
                 this.treeView1.SelectedNode = nodeRoot;
             }
             else
@@ -145,10 +163,22 @@ namespace SuperPutty
 
         void ApplySettings()
         {
+            string mode = SuperPuTTY.Settings.SessionsSearchMode;
+            bool modeChanged = mode != searchMode;
+            bool sortChanged = foldersFirst != SuperPuTTY.Settings.SessiontreeShowFoldersFirst;
+            searchMode = mode;
+            foldersFirst = SuperPuTTY.Settings.SessiontreeShowFoldersFirst;
             this.treeView1.ShowLines = SuperPuTTY.Settings.SessionsTreeShowLines;
             this.treeView1.Font = SuperPuTTY.Settings.SessionsTreeFont;
             this.panelSearch.Visible = SuperPuTTY.Settings.SessionsShowSearch;
-            this.ResortNodes();
+
+            if (nodeRoot == null) return;
+            string rootLabel = RootLabel;
+            if (nodeRoot.Text != rootLabel) nodeRoot.Text = rootLabel;
+            bool liveSearchPending = searchTimer.Enabled && SuperPuTTY.Settings.FilterSessionsOnChange;
+            if (modeChanged && (liveSearchPending || searchQuery.Length > 0) &&
+                ApplySearch(liveSearchPending ? txtSearch.Text : searchQuery, sortChanged)) return;
+            if (sortChanged) LoadSessions(preserveEmptyFolders: true);
         }
 
         protected override void OnClosed(EventArgs e)
@@ -198,23 +228,26 @@ namespace SuperPutty
                 ? treeView1.SelectedNode == null ? null : GetNodePath(treeView1.SelectedNode)
                 : SelectedSession.SessionId;
             var expandedPaths = GetExpandedPaths(nodeRoot).ToList();
-            var leaves = new List<TreeNode>();
-            if (preserveEmptyFolders) GetAllNodes(nodeRoot, leaves);
-            var emptyFolders = leaves.Where(IsFolderNode).Select(GetNodePath).ToList();
+            var emptyFolders = preserveEmptyFolders ? GetEmptyFolderPaths(nodeRoot).ToList() : null;
             var sessions = SuperPuTTY.GetAllSessions();
+            var builder = new SessionTreeBuilder();
             rebuildingTree = true;
             treeView1.BeginUpdate();
             try
             {
                 DetachSessionEvents();
                 treeView1.Nodes.Clear();
-                this.nodeRoot = treeView1.Nodes.Add("root", "PuTTY Sessions", ImageKeyFolder, ImageKeyFolder);
-                this.nodeRoot.ContextMenuStrip = this.contextMenuStripFolder;
-                foreach (SessionData session in sessions) TryAddSessionNode(session, match);
-                if (emptyFolders.Count > 0) RestoreEmptyFolders(emptyFolders, sessions);
-                ResortNodes();
-                RestoreExpandedPaths(expandedPaths);
-                if (selectedId != null) treeView1.SelectedNode = FindNode(selectedId);
+                nodeRoot = new TreeNode(RootLabel)
+                {
+                    Name = "root", ImageKey = ImageKeyFolder, SelectedImageKey = ImageKeyFolder,
+                    ContextMenuStrip = contextMenuStripFolder
+                };
+                foreach (SessionData session in sessions) TryAddSessionNode(session, match, builder);
+                if (emptyFolders?.Count > 0) RestoreEmptyFolders(emptyFolders, sessions, builder);
+                builder.AttachChildren(CompareNodes);
+                treeView1.Nodes.Add(nodeRoot);
+                RestoreExpandedPaths(expandedPaths, builder);
+                if (selectedId != null) treeView1.SelectedNode = FindNode(selectedId, builder);
             }
             finally
             {
@@ -224,7 +257,7 @@ namespace SuperPutty
             SelectionChanged?.Invoke(SelectedSession);
         }
 
-        private void TryAddSessionNode(SessionData session, Func<SessionData, bool> match = null)
+        private void TryAddSessionNode(SessionData session, Func<SessionData, bool> match = null, SessionTreeBuilder builder = null)
         {
             SubscribeSession(session);
             TreeNode nodeParent = this.nodeRoot;
@@ -234,9 +267,9 @@ namespace SuperPutty
                 if (session.SessionId != null && session.SessionId != session.SessionName)
                 {
                     // take session id and create folder nodes
-                    nodeParent = FindOrCreateParentNode(session.SessionId);
+                    nodeParent = FindOrCreateParentNode(session.SessionId, builder);
                 }
-                AddSessionNode(nodeParent, session, true);
+                AddSessionNode(nodeParent, session, builder);
             }
         }
 
@@ -259,17 +292,19 @@ namespace SuperPutty
                         return;
                 }
 
+                bool nameChanged = Node.Text != Session.SessionName;
                 Node.Text = Session.SessionName;
                 Node.Name = Session.SessionName;
                 Node.ImageKey = Session.ImageKey;
                 Node.SelectedImageKey = Session.ImageKey;
 
-                bool IsSelectedSession = treeView1.SelectedNode == Node;
-                ResortNodes();
-                if (IsSelectedSession)
+                if (nameChanged)
                 {
-                    // Re-selecting the node since it will be unselected when sorting.
-                    treeView1.SelectedNode = Node;
+                    bool wasSelected = treeView1.SelectedNode == Node;
+                    var parent = Node.Parent;
+                    Node.Remove();
+                    InsertSortedNode(parent, Node);
+                    if (wasSelected) treeView1.SelectedNode = Node;
                 }
             }
             else if (PropertyName == "SessionId" && !SuperPuTTY.IsUpdatingSessionCatalog)
@@ -441,7 +476,7 @@ namespace SuperPutty
             
         }
 
-        private void RestoreEmptyFolders(IEnumerable<string> paths, IEnumerable<SessionData> sessions)
+        private void RestoreEmptyFolders(IEnumerable<string> paths, IEnumerable<SessionData> sessions, SessionTreeBuilder builder)
         {
             // Saved session paths take precedence over folders that only exist in the tree.
             var savedPaths = new HashSet<string>(sessions.Select(session => session.SessionId), StringComparer.OrdinalIgnoreCase);
@@ -453,7 +488,7 @@ namespace SuperPutty
                 {
                     prefix = prefix.Length == 0 ? part : prefix + "/" + part;
                     if (savedPaths.Contains(prefix)) break;
-                    parent = parent.Nodes[part] ?? AddFolderNode(parent, part);
+                    parent = FindChildNode(parent, part, builder) ?? AddFolderNode(parent, part, builder);
                 }
             }
         }
@@ -617,6 +652,11 @@ namespace SuperPutty
             TreeNode node = this.treeView1.SelectedNode;
             if (node != null)
             {
+                if (node == nodeRoot)
+                {
+                    PromptRenameRoot();
+                    return;
+                }
                 dlgRenameItem dialog = new dlgRenameItem
                 {
                     Text = "Rename Folder",
@@ -653,6 +693,56 @@ namespace SuperPutty
                     }
                 }
             }
+        }
+
+        private void PromptRenameRoot()
+        {
+            using (var dialog = new dlgRenameItem
+            {
+                Text = "Rename Root",
+                DetailName = "Root label",
+                ItemNameMaxLength = RootLabelMaxLength,
+                ItemName = nodeRoot.Text,
+                ItemNameValidator = (string text, out string error) =>
+                {
+                    error = RootLabelValidationError(text.Trim());
+                    return error == null;
+                }
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { RenameRoot(dialog.ItemName, SuperPuTTY.Settings.Save); }
+                catch (Exception ex) when (ex is ConfigurationErrorsException || ex is InvalidOperationException || ex is ArgumentException)
+                {
+                    MessageBox.Show(this, ex.Message, "Rename Root", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        internal void RenameRoot(string label, Action persistSettings)
+        {
+            label = label?.Trim();
+            string error = RootLabelValidationError(label);
+            if (error != null) throw new ArgumentException(error, nameof(label));
+
+            var settings = SuperPuTTY.Settings;
+            string previous = settings.SessionsTreeRootLabel;
+            if (label == previous) return;
+            settings.SessionsTreeRootLabel = label;
+            try { persistSettings(); }
+            catch
+            {
+                settings.SessionsTreeRootLabel = previous;
+                throw;
+            }
+            nodeRoot.Text = label;
+        }
+
+        private static string RootLabelValidationError(string label)
+        {
+            if (String.IsNullOrEmpty(label)) return "Enter a root label.";
+            if (label.Length > RootLabelMaxLength) return $"Enter a root label of {RootLabelMaxLength} characters or fewer.";
+            return null;
         }
 
         private async void removeFolderToolStripMenuItem_Click(object sender, EventArgs e)
@@ -830,10 +920,11 @@ namespace SuperPutty
         private void contextMenuStripFolder_Opening(object sender, CancelEventArgs e)
         {
             this.connectAllToolStripMenuItem.Text = connectAllCancellation == null ? ConnectAllLabel : "Cancel Connect All";
-            bool isRootNode = this.treeView1.SelectedNode != this.nodeRoot;
-            this.renameToolStripMenuItem.Enabled = isRootNode;
-            // TODO: handle removing folder and nodes in it recursively
-            this.removeFolderToolStripMenuItem.Enabled = isRootNode;// && this.treeView1.SelectedNode.Nodes.Count == 0;
+            var node = treeView1.SelectedNode;
+            bool isRoot = node == nodeRoot;
+            renameToolStripMenuItem.Text = isRoot ? "Rename Root" : "Rename";
+            renameToolStripMenuItem.Enabled = IsFolderNode(node);
+            removeFolderToolStripMenuItem.Enabled = IsFolderNode(node) && !isRoot;
         }
 
         private void copyHostToolStripMenuItem_Click(object sender, EventArgs e)
@@ -903,45 +994,81 @@ namespace SuperPutty
 
         #region Node helpers
 
-        TreeNode AddSessionNode(TreeNode parentNode, SessionData session, bool isInitializing)
+        // Index siblings while building the detached tree, then attach them in sorted groups.
+        private sealed class SessionTreeBuilder
         {
-            TreeNode addedNode = null;
-            if (parentNode.Nodes.ContainsKey(session.SessionName))
-            {
-                SuperPuTTY.ReportStatus("Node with the same name exists.  New node ({0}) NOT added", session.SessionName);
-            }
-            else
-            {
-                addedNode = parentNode.Nodes.Add(session.SessionName, session.SessionName, ImageKeySession, ImageKeySession);
-                addedNode.Tag = session;
-                addedNode.ContextMenuStrip = this.contextMenuStripAddTreeItem;
-                addedNode.ToolTipText = session.ToString();
+            private readonly Dictionary<TreeNode, Dictionary<string, TreeNode>> children =
+                new Dictionary<TreeNode, Dictionary<string, TreeNode>>();
 
-                // Override with custom icon if valid
-                if (IsValidImage(session.ImageKey))
+            internal TreeNode FindChild(TreeNode parent, string name)
+            {
+                return children.TryGetValue(parent, out var siblings) && siblings.TryGetValue(name, out var node) ? node : null;
+            }
+
+            internal void AddChild(TreeNode parent, TreeNode node)
+            {
+                if (!children.TryGetValue(parent, out var siblings))
                 {
-                    addedNode.ImageKey = session.ImageKey;
-                    addedNode.SelectedImageKey = session.ImageKey;
+                    siblings = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
+                    children.Add(parent, siblings);
+                }
+                siblings.Add(node.Name, node);
+            }
+
+            internal void AttachChildren(Comparison<TreeNode> compare)
+            {
+                foreach (var group in children)
+                {
+                    var nodes = group.Value.Values.ToArray();
+                    Array.Sort(nodes, compare);
+                    group.Key.Nodes.AddRange(nodes);
                 }
             }
-
-            return addedNode;
         }
 
-        TreeNode AddFolderNode(TreeNode parentNode, String nodeName)
+        private static TreeNode FindChildNode(TreeNode parent, string name, SessionTreeBuilder builder)
         {
-            TreeNode nodeNew = null;
-            if (parentNode.Nodes.ContainsKey(nodeName))
+            return builder == null ? parent.Nodes[name] : builder.FindChild(parent, name);
+        }
+
+        private void AttachChildNode(TreeNode parent, TreeNode node, SessionTreeBuilder builder)
+        {
+            if (builder == null) InsertSortedNode(parent, node);
+            else builder.AddChild(parent, node);
+        }
+
+        private void AddSessionNode(TreeNode parentNode, SessionData session, SessionTreeBuilder builder)
+        {
+            if (FindChildNode(parentNode, session.SessionName, builder) != null)
+            {
+                SuperPuTTY.ReportStatus("Node with the same name exists.  New node ({0}) NOT added", session.SessionName);
+                return;
+            }
+
+            string imageKey = IsValidImage(session.ImageKey) ? session.ImageKey : ImageKeySession;
+            var node = new TreeNode(session.SessionName)
+            {
+                Name = session.SessionName, Tag = session, ImageKey = imageKey, SelectedImageKey = imageKey,
+                ContextMenuStrip = contextMenuStripAddTreeItem, ToolTipText = session.ToString()
+            };
+            AttachChildNode(parentNode, node, builder);
+        }
+
+        private TreeNode AddFolderNode(TreeNode parentNode, string nodeName, SessionTreeBuilder builder = null)
+        {
+            if (FindChildNode(parentNode, nodeName, builder) != null)
             {
                 SuperPuTTY.ReportStatus("Node with the same name exists.  New node ({0}) NOT added", nodeName);
+                return null;
             }
-            else
+            if (builder == null) SuperPuTTY.ReportStatus("Adding new folder, {1}.  parent={0}", parentNode.Text, nodeName);
+            var node = new TreeNode(nodeName)
             {
-                SuperPuTTY.ReportStatus("Adding new folder, {1}.  parent={0}", parentNode.Text, nodeName);
-                nodeNew = parentNode.Nodes.Add(nodeName, nodeName, ImageKeyFolder, ImageKeyFolder);
-                nodeNew.ContextMenuStrip = this.contextMenuStripFolder;
-            }
-            return nodeNew;
+                Name = nodeName, ImageKey = ImageKeyFolder, SelectedImageKey = ImageKeyFolder,
+                ContextMenuStrip = contextMenuStripFolder
+            };
+            AttachChildNode(parentNode, node, builder);
+            return node;
         }
 
         bool IsSessionNode(TreeNode node)
@@ -985,7 +1112,7 @@ namespace SuperPutty
             //session.SaveToRegistry();
         }
 
-        TreeNode FindOrCreateParentNode(string sessionId)
+        TreeNode FindOrCreateParentNode(string sessionId, SessionTreeBuilder builder)
         {
             Log.DebugFormat("Finding Parent Node for sessionId ({0})", sessionId);
             TreeNode nodeParent = this.nodeRoot;
@@ -996,10 +1123,10 @@ namespace SuperPutty
                 for (int i = 0; i < parts.Length - 1; i++)
                 {
                     string part = parts[i];
-                    TreeNode node = nodeParent.Nodes[part];
+                    TreeNode node = FindChildNode(nodeParent, part, builder);
                     if (node == null)
                     {
-                        nodeParent = this.AddFolderNode(nodeParent, part);
+                        nodeParent = this.AddFolderNode(nodeParent, part, builder);
                     }
                     else if (IsFolderNode(node))
                     {
@@ -1043,21 +1170,27 @@ namespace SuperPutty
 
         public int Compare(object x, object y)
         {
-            TreeNode tx = x as TreeNode;
-            TreeNode ty = y as TreeNode;
-            if (SuperPuTTY.Settings.SessiontreeShowFoldersFirst) { 
-                if (IsFolderNode(tx) && IsSessionNode(ty)) {
-                    return -1;
-                }
-            }
-            return string.Compare(tx.Text, ty.Text);
-
+            return CompareNodes((TreeNode)x, (TreeNode)y);
         }
 
-        void ResortNodes()
+        private int CompareNodes(TreeNode first, TreeNode second)
         {
-            this.treeView1.TreeViewNodeSorter = null;
-            this.treeView1.TreeViewNodeSorter = this;
+            if (foldersFirst && IsSessionNode(first) != IsSessionNode(second))
+                return IsSessionNode(first) ? 1 : -1;
+            return String.Compare(first.Text, second.Text, StringComparison.CurrentCulture);
+        }
+
+        private void InsertSortedNode(TreeNode parent, TreeNode node)
+        {
+            int first = 0;
+            int end = parent.Nodes.Count;
+            while (first < end)
+            {
+                int middle = first + (end - first) / 2;
+                if (CompareNodes(parent.Nodes[middle], node) <= 0) first = middle + 1;
+                else end = middle;
+            }
+            parent.Nodes.Insert(first, node);
         }
 
 
@@ -1221,13 +1354,13 @@ namespace SuperPutty
             return prefix.Length == 0 ? name : prefix + "/" + name;
         }
 
-        private TreeNode FindNode(string path)
+        private TreeNode FindNode(string path, SessionTreeBuilder builder = null)
         {
             TreeNode node = nodeRoot;
             if (String.IsNullOrEmpty(path)) return node;
             foreach (string part in path.Split('/'))
             {
-                node = node.Nodes[part];
+                node = FindChildNode(node, part, builder);
                 if (node == null) return null;
             }
             return node;
@@ -1238,12 +1371,32 @@ namespace SuperPutty
             if (node == null) yield break;
             if (node.IsExpanded) yield return GetNodePath(node);
             foreach (TreeNode child in node.Nodes)
-                foreach (string path in GetExpandedPaths(child)) yield return path;
+                if (!(child.Tag is SessionData))
+                    foreach (string path in GetExpandedPaths(child)) yield return path;
         }
 
-        private void RestoreExpandedPaths(IEnumerable<string> paths)
+        private static IEnumerable<string> GetEmptyFolderPaths(TreeNode root)
         {
-            foreach (string path in paths) FindNode(path)?.Expand();
+            if (root == null) yield break;
+            foreach (TreeNode child in root.Nodes)
+            {
+                if (child.Tag is SessionData) continue;
+                if (child.Nodes.Count == 0) yield return GetNodePath(child);
+                else foreach (string path in GetEmptyFolderPaths(child)) yield return path;
+            }
+        }
+
+        private void RestoreExpandedPaths(IEnumerable<string> paths, SessionTreeBuilder builder = null)
+        {
+            foreach (string path in paths) FindNode(path, builder)?.Expand();
+        }
+
+        private static void ExpandPopulatedFolders(TreeNode node)
+        {
+            if (node.Nodes.Count == 0) return;
+            node.Expand();
+            foreach (TreeNode child in node.Nodes)
+                if (!(child.Tag is SessionData)) ExpandPopulatedFolders(child);
         }
 
         internal void RenameFolderNode(TreeNode node, string name)
@@ -1257,11 +1410,14 @@ namespace SuperPutty
             var expandedPaths = GetExpandedPaths(node).Select(p => path + p.Substring(oldPath.Length)).ToList();
             if (SuperPuTTY.MoveSessionFolder(oldPath, path) == 0)
             {
-                node.Text = name; node.Name = name;
+                var parent = node.Parent;
+                node.Remove();
+                node.Text = name;
+                node.Name = name;
+                InsertSortedNode(parent, node);
             }
             RestoreExpandedPaths(expandedPaths);
             treeView1.SelectedNode = FindNode(path);
-            ResortNodes();
         }
 
         internal bool MoveSessionNode(TreeNode payload, TreeNode target)
@@ -1277,7 +1433,8 @@ namespace SuperPutty
                 SuperPuTTY.MoveSavedSession((SessionData)payload.Tag, path);
             else if (SuperPuTTY.MoveSessionFolder(oldPath, path) == 0)
             {
-                payload.Remove(); target.Nodes.Add(payload);
+                payload.Remove();
+                InsertSortedNode(target, payload);
             }
             RestoreExpandedPaths(expandedPaths);
             treeView1.SelectedNode = FindNode(path);
@@ -1423,24 +1580,23 @@ namespace SuperPutty
             this.txtSearch.Text = "";
             this.ApplySearch("");
         }
-        private bool ApplySearch(string txt)
+        private bool ApplySearch(string txt, bool sortChanged = false)
         {
             this.searchTimer.Stop();
+            searchQuery = txt ?? String.Empty;
             Log.InfoFormat("Applying Search: txt={0}.", txt);
 
             SearchFilter searchFilter = new SearchFilter(SuperPuTTY.Settings.SessionsSearchMode, txt);
             bool hasQuery = !String.IsNullOrEmpty(txt);
-            Func<SessionData, bool> preparedMatch = null;
-            if (hasQuery && searchFilter.Mode == SearchMode.Regex && searchFilter.Error == null)
+            var matches = new HashSet<SessionData>();
+            if (searchFilter.Error == null)
             {
                 // Validate the whole search before replacing any visible results.
-                var matches = new HashSet<SessionData>();
                 foreach (var session in SuperPuTTY.GetAllSessions())
                 {
-                    if (searchFilter.IsMatch(session)) matches.Add(session);
+                    if (!hasQuery || searchFilter.IsMatch(session)) matches.Add(session);
                     if (searchFilter.Error != null) break;
                 }
-                preparedMatch = matches.Contains;
             }
             this.searchError.SetError(this.txtSearch, searchFilter.Error ?? String.Empty);
             if (searchFilter.Error != null) return false;
@@ -1448,9 +1604,12 @@ namespace SuperPutty
             this.filter = hasQuery ? new Func<SessionData, bool>(searchFilter.IsMatch) : null;
             this.showingSearchResults = hasQuery;
 
-            this.LoadSessions(preserveEmptyFolders: true, match: preparedMatch);
+            var displayed = new List<SessionData>();
+            GetAllSessions(nodeRoot, displayed);
+            if (sortChanged || displayed.Count != matches.Count || displayed.Any(session => !matches.Contains(session)))
+                LoadSessions(preserveEmptyFolders: true, match: matches.Contains);
 
-            if (showingSearchResults) this.treeView1.ExpandAll();
+            if (showingSearchResults) ExpandPopulatedFolders(nodeRoot);
             else this.ExpandInitialTree();
             return true;
         }

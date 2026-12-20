@@ -53,7 +53,7 @@ namespace SuperPuttyUnitTests
         }
         private static void Filter(SessionTreeview view, string query)
         {
-            typeof(SessionTreeview).GetMethod("ApplySearch", Private).Invoke(view, new object[] { query });
+            typeof(SessionTreeview).GetMethod("ApplySearch", Private).Invoke(view, new object[] { query, false });
         }
         private static int Callbacks(SessionData session, object view)
         {
@@ -239,6 +239,138 @@ namespace SuperPuttyUnitTests
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenamingTheRootChangesOnlyItsLabelAndRollsBackOnSaveFailure(bool failSave)
+        {
+            string originalLabel = App.Settings.SessionsTreeRootLabel;
+            try
+            {
+                App.Settings.SessionsTreeRootLabel = String.Empty;
+                var session = Session("Folder/Alpha");
+                App.ReplaceSessionCatalog(new[] { session });
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    var root = Root(view);
+                    Assert.That(root.Text, Is.EqualTo("/root"));
+                    ((TreeView)view.Controls.Find("treeView1", true).Single()).SelectedNode = root;
+                    typeof(SessionTreeview).GetMethod("contextMenuStripFolder_Opening", Private)
+                        .Invoke(view, new object[] { view, new CancelEventArgs() });
+                    var rename = (ToolStripMenuItem)root.ContextMenuStrip.Items["renameToolStripMenuItem"];
+                    Assert.That(rename.Text, Is.EqualTo("Rename Root"));
+                    Assert.That(rename.Enabled, Is.True);
+                    Assert.That(root.ContextMenuStrip.Items["removeFolderToolStripMenuItem"].Enabled, Is.False);
+
+                    void Save()
+                    {
+                        Assert.That(App.Settings.SessionsTreeRootLabel, Is.EqualTo("/Team/Servers"));
+                        if (failSave) throw new IOException("Could not save the label.");
+                    }
+
+                    if (failSave)
+                        Assert.Throws<IOException>(() => view.RenameRoot("/Team/Servers", Save));
+                    else
+                        view.RenameRoot("/Team/Servers", Save);
+
+                    Assert.That(Root(view).Text, Is.EqualTo(failSave ? "/root" : "/Team/Servers"));
+                    Assert.That(App.Settings.SessionsTreeRootLabel, Is.EqualTo(failSave ? String.Empty : "/Team/Servers"));
+                    Filter(view, "missing");
+                    Filter(view, "Alpha");
+                    Assert.That(Root(view).Text, Is.EqualTo(failSave ? "/root" : "/Team/Servers"));
+                    Assert.That(Root(view).Nodes["Folder"].Nodes["Alpha"].Tag, Is.SameAs(session));
+                    Assert.That(session.SessionId, Is.EqualTo("Folder/Alpha"));
+                }
+            }
+            finally { App.Settings.SessionsTreeRootLabel = originalLabel; }
+        }
+
+        [Test]
+        public void RootLabelsPreserveSpacesAndFitTheWindowsTreeDisplay()
+        {
+            string originalLabel = App.Settings.SessionsTreeRootLabel;
+            try
+            {
+                string legacyPrefix = new string('x', 259);
+                string legacyLabel = legacyPrefix + "\U0001F4BB";
+                App.Settings.SessionsTreeRootLabel = legacyLabel;
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    Assert.That(Root(view).Text, Is.EqualTo(legacyPrefix));
+                    Assert.That(App.Settings.SessionsTreeRootLabel, Is.EqualTo(legacyLabel));
+
+                    view.RenameRoot("  my cool sessions  ", () => { });
+                    Assert.That(Root(view).Text, Is.EqualTo("my cool sessions"));
+                    Assert.That(App.Settings.SessionsTreeRootLabel, Is.EqualTo("my cool sessions"));
+
+                    string prefix = "my sessions ";
+                    string limit = prefix + new string('x', 260 - prefix.Length);
+                    view.RenameRoot(limit, () => { });
+                    Assert.That(Root(view).Text, Is.EqualTo(limit));
+                    Assert.Throws<ArgumentException>(() => view.RenameRoot(limit + "x", () => Assert.Fail("An overlong label must not be saved.")));
+                    Assert.That(App.Settings.SessionsTreeRootLabel, Is.EqualTo(limit));
+                }
+            }
+            finally { App.Settings.SessionsTreeRootLabel = originalLabel; }
+        }
+
+        [TestCase(false, "alpha West")]
+        [TestCase(true, "Alpha East")]
+        public void ChangingSearchModeReappliesTheCurrentSearch(bool liveFilter, string expected)
+        {
+            string originalMode = App.Settings.SessionsSearchMode;
+            bool originalLiveFilter = App.Settings.FilterSessionsOnChange;
+            try
+            {
+                App.Settings.SessionsSearchMode = "CaseInSensitive";
+                App.Settings.FilterSessionsOnChange = liveFilter;
+                App.ReplaceSessionCatalog(new[] { Session("Alpha East"), Session("alpha West") });
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    var search = (TextBox)view.Controls.Find("txtSearch", true).Single();
+                    search.Text = "alpha";
+                    PressSearchKey(search, Keys.Enter);
+                    Assert.That(Root(view).Nodes.Count, Is.EqualTo(2));
+
+                    search.Text = "East";
+                    App.Settings.SessionsSearchMode = "CaseSensitive";
+                    typeof(SessionTreeview).GetMethod("Settings_SettingsApplied", Private)
+                        .Invoke(view, new object[] { App.Settings, EventArgs.Empty });
+
+                    Assert.That(Root(view).Nodes.Cast<TreeNode>().Select(node => node.Text), Is.EqualTo(new[] { expected }));
+                }
+            }
+            finally
+            {
+                App.Settings.SessionsSearchMode = originalMode;
+                App.Settings.FilterSessionsOnChange = originalLiveFilter;
+            }
+        }
+
+        [TestCase(false, "April", "July", "november")]
+        [TestCase(true, "July", "november", "April")]
+        public void SessionTreeSortsFoldersAndSessionsDuringRebuildAndInsertion(bool foldersFirst, params string[] expected)
+        {
+            bool original = App.Settings.SessiontreeShowFoldersFirst;
+            try
+            {
+                App.Settings.SessiontreeShowFoldersFirst = foldersFirst;
+                App.ReplaceSessionCatalog(new[] { Session("November/Zulu"), Session("April"), Session("november/Alpha") });
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    Assert.That(App.AddSession(Session("July/Beta")), Is.True);
+                    var root = Root(view);
+                    Assert.That(root.Nodes.Cast<TreeNode>().Select(node => node.Text), Is.EqualTo(expected));
+                    Assert.That(root.Nodes["November"].Nodes.Cast<TreeNode>().Select(node => node.Text),
+                        Is.EqualTo(new[] { "Alpha", "Zulu" }));
+                }
+            }
+            finally { App.Settings.SessiontreeShowFoldersFirst = original; }
+        }
+
         [Test]
         public void InvalidRegexKeepsThePreviousResultsAndShowsAnError()
         {
@@ -287,6 +419,23 @@ namespace SuperPuttyUnitTests
                 opening.Invoke(view, arguments);
                 Assert.That(item.Text, Is.EqualTo("Connect All"));
                 Assert.That(Root(view).Nodes["Folder"].Nodes.Count, Is.EqualTo(2));
+            }
+        }
+
+        [Test]
+        public void SearchesWithTheSameMatchesKeepTheExistingTree()
+        {
+            App.ReplaceSessionCatalog(new[] { Session("Folder/Alpha") });
+            using (var dock = new DockPanel())
+            using (var view = new SessionTreeview(dock))
+            {
+                var root = Root(view);
+                Filter(view, "Alpha");
+                Assert.That(Root(view), Is.SameAs(root));
+                Filter(view, "No matches");
+                Assert.That(Root(view).Nodes["Folder"], Is.Null);
+                Filter(view, "");
+                Assert.That(Root(view).Nodes["Folder"].Nodes["Alpha"], Is.Not.Null);
             }
         }
 

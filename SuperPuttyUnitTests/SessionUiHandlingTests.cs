@@ -281,7 +281,7 @@ namespace SuperPuttyUnitTests
                     Assert.AreNotSame(session, Grid(detail).SelectedObject, "The grid must edit a draft.");
                     Assert.AreEqual(session.SessionId, ((SessionData)Grid(detail).SelectedObject).SessionId);
                     if (deleted) App.RemoveSession(session.SessionId);
-                    else typeof(SessionTreeview).GetMethod("ApplySearch", Private).Invoke(view, new object[] { "NoResults" });
+                    else typeof(SessionTreeview).GetMethod("ApplySearch", Private).Invoke(view, new object[] { "NoResults", false });
                     Assert.IsNull(view.SelectedSession);
                     Assert.IsNull(Grid(detail).SelectedObject);
                     Assert.AreEqual(0, Callbacks(session.OnPropertyChanged, detail));

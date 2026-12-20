@@ -4,6 +4,8 @@
 
 Saved sessions appear in the Sessions panel and are stored in `Sessions.XML`. Double-click a session to open it. Right-click a session or folder for editing and organization commands.
 
+The top of the Sessions tree is labeled `/root` by default. Right-click it and choose **Rename Root** to enter a label of up to 260 characters, including spaces. SuperPuTTY saves the label in preferences and keeps existing folder and session paths.
+
 Right-click a saved session and choose **Browser Open IP/Hostname** to open its host in your default browser over HTTPS. The browser uses the standard HTTPS port.
 
 SuperPuTTY supports up to **200 open session tabs** per window, shared by terminal and SCP sessions, including docked and floating sessions. Close a session to free a slot. Use the tab list to select tabs hidden by overflow. Layouts containing more than 200 session tabs are rejected before replacing the current workspace.

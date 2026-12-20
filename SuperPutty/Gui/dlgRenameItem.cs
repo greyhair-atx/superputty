@@ -19,6 +19,12 @@ namespace SuperPutty.Gui
             set { this.txtItemName.Text = value; }
         }
 
+        internal int ItemNameMaxLength
+        {
+            get { return this.txtItemName.MaxLength; }
+            set { this.txtItemName.MaxLength = value; }
+        }
+
         public string DetailName
         {
             get { return this.labelDetailName.Text; }

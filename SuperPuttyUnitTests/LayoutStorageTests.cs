@@ -398,6 +398,51 @@ namespace SuperPuttyUnitTests
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DeletingTheStartupLayoutCommitsThePreferenceAndBothFilesTogether(bool failSave)
+        {
+            string previousDefault = App.Settings.DefaultLayoutName;
+            var layout = new LayoutData(layoutPath) { Name = Guid.NewGuid().ToString("N") };
+            File.WriteAllBytes(layoutPath, original);
+            File.WriteAllBytes(layoutPath + ".bak", ChangedLayout());
+            App.Layouts.Add(layout);
+            App.Settings.DefaultLayoutName = layout.Name;
+            try
+            {
+                bool saved = false;
+                void Save()
+                {
+                    saved = true;
+                    Assert.That(App.Settings.DefaultLayoutName, Is.Empty);
+                    if (failSave) throw new IOException("Settings save failed.");
+                }
+
+                if (failSave)
+                {
+                    Assert.Throws<IOException>(() => App.RemoveLayout(layout.Name, true, Save));
+                    Assert.That(App.Settings.DefaultLayoutName, Is.EqualTo(layout.Name));
+                    Assert.That(App.Layouts, Does.Contain(layout));
+                    Assert.That(File.ReadAllBytes(layoutPath), Is.EqualTo(original));
+                    Assert.That(File.ReadAllBytes(layoutPath + ".bak"), Is.EqualTo(ChangedLayout()));
+                }
+                else
+                {
+                    App.RemoveLayout(layout.Name, true, Save);
+                    Assert.That(App.Settings.DefaultLayoutName, Is.Empty);
+                    Assert.That(App.Layouts, Does.Not.Contain(layout));
+                    Assert.False(File.Exists(layoutPath));
+                    Assert.False(File.Exists(layoutPath + ".bak"));
+                }
+                Assert.That(saved, Is.True);
+            }
+            finally
+            {
+                App.Settings.DefaultLayoutName = previousDefault;
+                App.Layouts.Remove(layout);
+            }
+        }
+
         [Test]
         public void FailedBackupDeleteRestoresTheUnchangedPrimary()
         {

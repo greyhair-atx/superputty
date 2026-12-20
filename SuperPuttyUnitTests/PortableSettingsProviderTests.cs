@@ -285,6 +285,23 @@ namespace SuperPuttyUnitTests
             Assert.AreEqual(stored != "True", reloaded[name].PropertyValue);
         }
 
+        [Test]
+        public void SessionTreeRootLabelDefaultsToRootAndRoundTrips()
+        {
+            const string name = "SessionsTreeRootLabel";
+            File.WriteAllText(settingsPath, "<Settings />");
+            var provider = new TestProvider { DirectoryPath = directory };
+            var metadata = new SuperPutty.Properties.Settings().Properties[name];
+            var properties = new SettingsPropertyCollection { new SettingsProperty(metadata) { Provider = provider } };
+            var values = provider.GetPropertyValues(new SettingsContext(), properties);
+            Assert.That(values[name].PropertyValue, Is.EqualTo("/root"));
+
+            values[name].PropertyValue = "/Team/Servers";
+            provider.SetPropertyValues(new SettingsContext(), values);
+            var reloaded = new TestProvider { DirectoryPath = directory }.GetPropertyValues(new SettingsContext(), properties);
+            Assert.That(reloaded[name].PropertyValue, Is.EqualTo("/Team/Servers"));
+        }
+
         [TestCase(null, UpdateChannel.CommunityFork)]
         [TestCase(UpdateChannel.OfficialUpstream, UpdateChannel.OfficialUpstream)]
         [TestCase(UpdateChannel.CommunityFork, UpdateChannel.CommunityFork)]

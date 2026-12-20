@@ -233,13 +233,31 @@ namespace SuperPutty
 
         public static void RemoveLayout(string name, bool deleteFile)
         {
+            RemoveLayout(name, deleteFile, () => Settings.Save());
+        }
+
+        internal static void RemoveLayout(string name, bool deleteFile, Action persistSettings)
+        {
             LayoutData layout = FindLayout(name);
             if (layout != null)
             {
                 if (deleteFile)
                 {
                     if (layout.IsReadOnly) throw new ArgumentException("This layout cannot be deleted.", nameof(name));
-                    LayoutStorage.DeleteFiles(layout.FilePath);
+                    string previousDefault = Settings.DefaultLayoutName;
+                    bool wasDefault = String.Equals(previousDefault, layout.Name, StringComparison.OrdinalIgnoreCase);
+                    LayoutStorage.DeleteFiles(layout.FilePath, wasDefault ? (Action)ClearStartupLayout : null);
+
+                    void ClearStartupLayout()
+                    {
+                        Settings.DefaultLayoutName = String.Empty;
+                        try { persistSettings(); }
+                        catch
+                        {
+                            Settings.DefaultLayoutName = previousDefault;
+                            throw;
+                        }
+                    }
                 }
                 if (CurrentLayout != null && (ReferenceEquals(CurrentLayout, layout) ||
                     SettingsFolderResolver.PathsEqual(CurrentLayout.FilePath, layout.FilePath)))

@@ -106,7 +106,8 @@ namespace SuperPutty
                 if (DialogResult.Yes == MessageBox.Show(this, "Delete Layout (" + layout.Name + ")?", "Delete Layout", MessageBoxButtons.YesNo, MessageBoxIcon.Warning))
                 {
                     try { SuperPuTTY.RemoveLayout(layout.Name, true); }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                        ex is ArgumentException || ex is ConfigurationErrorsException || ex is InvalidOperationException)
                     {
                         MessageBox.Show(this, "Unable to delete layout: " + ex.Message, "Delete Layout",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
