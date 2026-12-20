@@ -238,6 +238,7 @@ namespace SuperPutty
             {
                 if (deleteFile)
                 {
+                    if (layout.IsReadOnly) throw new ArgumentException("This layout cannot be deleted.", nameof(name));
                     LayoutStorage.DeleteFiles(layout.FilePath);
                 }
                 if (CurrentLayout != null && (ReferenceEquals(CurrentLayout, layout) ||

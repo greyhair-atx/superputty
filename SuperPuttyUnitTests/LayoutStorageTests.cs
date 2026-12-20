@@ -66,6 +66,23 @@ namespace SuperPuttyUnitTests
             Assert.IsEmpty(Directory.GetFiles(directory, "*.tmp"));
         }
 
+        [Test]
+        public void DeletingAReadOnlyLayoutKeepsItsFilesAndListEntry()
+        {
+            var layout = new LayoutData(layoutPath) { Name = Guid.NewGuid().ToString("N"), IsReadOnly = true };
+            File.WriteAllBytes(layoutPath, original);
+            File.WriteAllBytes(layoutPath + ".bak", ChangedLayout());
+            App.Layouts.Add(layout);
+            try
+            {
+                Assert.Throws<ArgumentException>(() => App.RemoveLayout(layout.Name, deleteFile: true));
+                Assert.That(App.Layouts, Does.Contain(layout));
+                Assert.That(File.ReadAllBytes(layoutPath), Is.EqualTo(original));
+                Assert.That(File.ReadAllBytes(layoutPath + ".bak"), Is.EqualTo(ChangedLayout()));
+            }
+            finally { App.Layouts.Remove(layout); }
+        }
+
         [TestCase("<ArrayOfSessionData><SessionData SessionId='Keep' SessionName='Keep'/></ArrayOfSessionData>")]
         [TestCase("<Settings><PuttyExe>keep.exe</PuttyExe></Settings>")]
         public void LayoutWriterNeverTreatsOtherApplicationXmlAsADamagedLayout(string data)

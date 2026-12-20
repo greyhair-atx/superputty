@@ -47,6 +47,7 @@ namespace SuperPutty
         internal const int PuttyBorderWidth = 2;
         private static readonly Color PuttyBorderColor = Color.FromArgb(96, 96, 96);
         private static readonly HashSet<Task> pendingProcessCleanups = new HashSet<Task>();
+        private static readonly HashSet<Process> failedProcessCleanups = new HashSet<Process>();
 
         private static bool RefocusOnVisChanged = Convert.ToBoolean(ConfigurationManager.AppSettings["SuperPuTTY.RefocusOnVisChanged"] ?? "False");
         private static bool LoopWaitForHandle = Convert.ToBoolean(ConfigurationManager.AppSettings["SuperPuTTY.LoopWaitForHandle"] ?? "False");
@@ -343,7 +344,7 @@ DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
             }, cancellation);
         }
 
-        private static void TerminateProcess(Process process)
+        private static bool TryTerminateProcess(Process process)
         {
             try
             {
@@ -351,7 +352,12 @@ DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
                     process.Kill();
             }
             catch (InvalidOperationException) { }
-            catch (Win32Exception ex) { Log.Warn("Unable to stop the hosted application", ex); }
+            catch (Win32Exception ex)
+            {
+                Log.Warn("Unable to stop the hosted application", ex);
+                return false;
+            }
+            return true;
         }
 
         private void StopHostedProcess()
@@ -361,7 +367,7 @@ DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
             {
                 // The input-idle worker still owns the Process reference.
                 startupCancellation?.Cancel();
-                if (ownsProcess) TerminateProcess(m_Process);
+                if (ownsProcess) TryTerminateProcess(m_Process);
                 return;
             }
 
@@ -408,7 +414,8 @@ DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
 
         private static async Task FinishHostedProcessAsync(Process process, bool graceful)
         {
-            using (process)
+            bool retry = false;
+            try
             {
                 if (graceful)
                 {
@@ -421,8 +428,53 @@ DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
                         await Task.Delay(50).ConfigureAwait(false);
                     }
                 }
-                TerminateProcess(process);
+                retry = !TryTerminateProcess(process);
             }
+            finally
+            {
+                if (retry)
+                {
+                    // Keep the original owned process reference after the tab releases it.
+                    lock (failedProcessCleanups) failedProcessCleanups.Add(process);
+                }
+                else process.Dispose();
+            }
+        }
+
+        internal static Process[] GetFailedProcessCleanups()
+        {
+            lock (failedProcessCleanups)
+            {
+                failedProcessCleanups.RemoveWhere(process =>
+                {
+                    try { if (!process.HasExited) return false; }
+                    catch (Win32Exception) { return false; }
+                    catch (InvalidOperationException) { }
+                    process.Dispose();
+                    return true;
+                });
+                var processes = new Process[failedProcessCleanups.Count];
+                failedProcessCleanups.CopyTo(processes);
+                return processes;
+            }
+        }
+
+        internal static int RetryFailedProcessCleanups(IEnumerable<Process> candidates)
+        {
+            int failed = 0;
+            foreach (var process in candidates)
+            {
+                lock (failedProcessCleanups)
+                    if (!failedProcessCleanups.Remove(process)) continue;
+
+                if (TryTerminateProcess(process)) process.Dispose();
+                else
+                {
+                    lock (failedProcessCleanups) failedProcessCleanups.Add(process);
+                    failed++;
+                }
+            }
+            return failed;
         }
 
         private void HostedProcessExited(object sender, EventArgs e)

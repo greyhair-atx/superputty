@@ -239,6 +239,138 @@ namespace SuperPuttyUnitTests
             }
         }
 
+        [Test]
+        public void InvalidRegexKeepsThePreviousResultsAndShowsAnError()
+        {
+            string originalMode = App.Settings.SessionsSearchMode;
+            try
+            {
+                App.Settings.SessionsSearchMode = "Regex";
+                App.ReplaceSessionCatalog(new[] { Session("Alpha"), Session("Beta") });
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    var search = (TextBox)view.Controls.Find("txtSearch", true).Single();
+                    var error = (ErrorProvider)typeof(SessionTreeview).GetField("searchError", Private).GetValue(view);
+
+                    Filter(view, "^Alpha$");
+                    Filter(view, "[");
+
+                    Assert.That(error.GetError(search), Does.Contain("Invalid regular expression"));
+                    Assert.That(Root(view).Nodes["Alpha"], Is.Not.Null);
+                    Assert.That(Root(view).Nodes["Beta"], Is.Null);
+                    Filter(view, "^Beta$");
+                    Assert.That(error.GetError(search), Is.Empty);
+                    Assert.That(Root(view).Nodes["Beta"], Is.Not.Null);
+                }
+            }
+            finally { App.Settings.SessionsSearchMode = originalMode; }
+        }
+
+        [Test]
+        public void FolderMenuLabelsConnectAllAccordingToTheAppliedSearch()
+        {
+            App.ReplaceSessionCatalog(new[] { Session("Folder/Alpha"), Session("Folder/Beta") });
+            using (var dock = new DockPanel())
+            using (var view = new SessionTreeview(dock))
+            {
+                var item = (ToolStripMenuItem)typeof(SessionTreeview).GetField("connectAllToolStripMenuItem", Private).GetValue(view);
+                var opening = typeof(SessionTreeview).GetMethod("contextMenuStripFolder_Opening", Private);
+                var arguments = new object[] { view, new CancelEventArgs() };
+
+                Filter(view, "Alpha");
+                opening.Invoke(view, arguments);
+                Assert.That(item.Text, Is.EqualTo("Connect All Visible Sessions"));
+                Assert.That(Root(view).Nodes["Folder"].Nodes.Count, Is.EqualTo(1));
+
+                Filter(view, "");
+                opening.Invoke(view, arguments);
+                Assert.That(item.Text, Is.EqualTo("Connect All"));
+                Assert.That(Root(view).Nodes["Folder"].Nodes.Count, Is.EqualTo(2));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TypingFiltersOnlyWhenEnabledAndUsesTheLatestQuery(bool liveFilter)
+        {
+            bool originalSetting = App.Settings.FilterSessionsOnChange;
+            try
+            {
+                App.Settings.FilterSessionsOnChange = liveFilter;
+                App.ReplaceSessionCatalog(new[] { Session("Alpha"), Session("Beta") });
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    var search = (TextBox)view.Controls.Find("txtSearch", true).Single();
+                    var timer = (System.Windows.Forms.Timer)typeof(SessionTreeview).GetField("searchTimer", Private).GetValue(view);
+                    int updates = 0;
+                    view.SelectionChanged += session => updates++;
+
+                    search.Text = "Alpha";
+                    search.Text = "Beta";
+                    Assert.That(updates, Is.Zero);
+                    Assert.That(timer.Enabled, Is.EqualTo(liveFilter));
+
+                    if (liveFilter)
+                    {
+                        Assert.That(SpinWait.SpinUntil(() =>
+                        {
+                            Application.DoEvents();
+                            return updates > 0;
+                        }, 5000), Is.True);
+                    }
+                    else
+                    {
+                        PressSearchKey(search, Keys.Enter);
+                    }
+
+                    Assert.That(updates, Is.EqualTo(1));
+                    Assert.That(timer.Enabled, Is.False);
+                    Assert.That(Root(view).Nodes["Alpha"], Is.Null);
+                    Assert.That(Root(view).Nodes["Beta"], Is.Not.Null);
+                }
+            }
+            finally { App.Settings.FilterSessionsOnChange = originalSetting; }
+        }
+
+        [Test]
+        public void EnterAndEscapeApplyImmediatelyAndCancelPendingFiltering()
+        {
+            bool originalSetting = App.Settings.FilterSessionsOnChange;
+            try
+            {
+                App.Settings.FilterSessionsOnChange = true;
+                App.ReplaceSessionCatalog(new[] { Session("Alpha"), Session("Beta") });
+                using (var dock = new DockPanel())
+                using (var view = new SessionTreeview(dock))
+                {
+                    var search = (TextBox)view.Controls.Find("txtSearch", true).Single();
+                    var timer = (System.Windows.Forms.Timer)typeof(SessionTreeview).GetField("searchTimer", Private).GetValue(view);
+                    search.Text = "Alpha";
+                    Assert.That(timer.Enabled, Is.True);
+                    PressSearchKey(search, Keys.Enter);
+                    Assert.That(Root(view).Nodes["Beta"], Is.Null);
+                    Assert.That(timer.Enabled, Is.False);
+
+                    search.Text = "Beta";
+                    Assert.That(timer.Enabled, Is.True);
+                    PressSearchKey(search, Keys.Escape);
+                    Assert.That(search.Text, Is.Empty);
+                    Assert.That(Root(view).Nodes.Count, Is.EqualTo(2));
+                    Assert.That(timer.Enabled, Is.False);
+                }
+            }
+            finally { App.Settings.FilterSessionsOnChange = originalSetting; }
+        }
+
+        private static void PressSearchKey(TextBox search, Keys key)
+        {
+            var args = new KeyEventArgs(key);
+            typeof(Control).GetMethod("OnKeyDown", Private).Invoke(search, new object[] { args });
+            Assert.That(args.SuppressKeyPress, Is.True);
+        }
+
         [TestCase("edit")]
         [TestCase("delete")]
         [TestCase("change to SCP")]

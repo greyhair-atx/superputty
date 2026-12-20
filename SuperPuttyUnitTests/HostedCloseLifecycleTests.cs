@@ -117,6 +117,10 @@ class HostedWindow : Form {
                 NativeMethods.GetWindowThreadProcessId(client.AppWindowHandle, out pid);
                 using (var process = Process.GetProcessById((int)pid))
                 {
+                    var ownedProcess = (Process)typeof(ApplicationPanel).GetField("m_Process", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .GetValue(client);
+                    Assert.That(ApplicationPanel.RetryFailedProcessCleanups(new[] { ownedProcess, process }), Is.Zero);
+                    Assert.That(process.HasExited, Is.False, "Cleanup must leave a client attached to an open tab running.");
                     if (ignoresClose)
                         tab.CloseWithoutConfirmation();
                     else

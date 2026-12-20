@@ -29,9 +29,10 @@ namespace SuperPuttyUnitTests
         {
             var filter = new SessionTreeview.SearchFilter("Regex", "^(a+)+$");
             Assert.AreEqual(TimeSpan.FromMilliseconds(100), filter.Regex.MatchTimeout);
-            Assert.DoesNotThrow(() => filter.IsMatch(new SessionData { SessionName = new string('a', 10000) + "!" }));
+            Assert.IsFalse(filter.IsMatch(new SessionData { SessionName = new string('a', 10000) + "!" }));
             Assert.IsNull(filter.Regex, "Timed-out expressions must not consume another timeout for every session.");
-            Assert.IsTrue(filter.IsMatch(new SessionData { SessionName = "AnotherSession" }));
+            Assert.That(filter.Error, Does.Contain("took too long"));
+            Assert.IsFalse(filter.IsMatch(new SessionData { SessionName = "AnotherSession" }));
         }
 
         [TestCase("CaseSensitive", "host", false)]

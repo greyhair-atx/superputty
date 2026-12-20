@@ -84,6 +84,26 @@ namespace SuperPuttyUnitTests
             Directory.Delete(directory, true);
         }
 
+        [TestCase("textBoxVNCLocation", nameof(Preferences.VNCExe))]
+        [TestCase("textBoxRDPLocation", nameof(Preferences.RDPExe))]
+        public void DoubleClickRestoresAnEmptyClientPathWithoutOverwritingTypedText(string controlName, string settingName)
+        {
+            string configuredPath = typeof(App).Assembly.Location;
+            App.Settings[settingName] = configuredPath;
+            using (var options = new dlgFindPutty(guiOnly: false))
+            {
+                var pathBox = Field<TextBox>(options, controlName);
+                var doubleClick = typeof(Control).GetMethod("OnDoubleClick", PrivateInstance);
+                pathBox.Text = String.Empty;
+                doubleClick.Invoke(pathBox, new object[] { EventArgs.Empty });
+                Assert.That(pathBox.Text, Is.EqualTo(configuredPath));
+
+                pathBox.Text = "custom.exe";
+                doubleClick.Invoke(pathBox, new object[] { EventArgs.Empty });
+                Assert.That(pathBox.Text, Is.EqualTo("custom.exe"));
+            }
+        }
+
         [Test]
         public void StartupDoesNotChangeSettingsFolderWhenTheSourceCatalogIsLocked()
         {

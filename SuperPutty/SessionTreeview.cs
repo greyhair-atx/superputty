@@ -61,6 +61,9 @@ namespace SuperPutty
         private bool isRenamingNode;
         private bool rebuildingTree;
         private string sessionSaveError;
+        private readonly System.Windows.Forms.Timer searchTimer;
+        private readonly ErrorProvider searchError;
+        private bool showingSearchResults;
         TreeNode nodeRoot;
         ImageList imgIcons = new ImageList();
         Func<SessionData, bool> filter;
@@ -89,6 +92,11 @@ namespace SuperPutty
             m_DockPanel = dockPanel;
             this.Font = new System.Drawing.Font("Microsoft Sans Serif", 7.8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             InitializeComponent();
+            this.searchTimer = new System.Windows.Forms.Timer(this.components) { Interval = 200 };
+            this.searchError = new ErrorProvider(this.components) { ContainerControl = this, BlinkStyle = ErrorBlinkStyle.NeverBlink };
+            this.searchError.SetIconPadding(this.txtSearch, -18);
+            this.searchTimer.Tick += this.searchTimer_Tick;
+            this.txtSearch.TextChanged += this.txtSearch_TextChanged;
             this.treeView1.TreeViewNodeSorter = this;
             this.treeView1.HideSelection = false;
             if (SuperPuTTY.Images != null)
@@ -184,7 +192,7 @@ namespace SuperPutty
             SuperPuTTY.Settings.SettingsApplied -= Settings_SettingsApplied;
         }
 
-        void LoadSessions(bool preserveEmptyFolders = false)
+        void LoadSessions(bool preserveEmptyFolders = false, Func<SessionData, bool> match = null)
         {
             string selectedId = SelectedSession == null
                 ? treeView1.SelectedNode == null ? null : GetNodePath(treeView1.SelectedNode)
@@ -202,7 +210,7 @@ namespace SuperPutty
                 treeView1.Nodes.Clear();
                 this.nodeRoot = treeView1.Nodes.Add("root", "PuTTY Sessions", ImageKeyFolder, ImageKeyFolder);
                 this.nodeRoot.ContextMenuStrip = this.contextMenuStripFolder;
-                foreach (SessionData session in sessions) TryAddSessionNode(session);
+                foreach (SessionData session in sessions) TryAddSessionNode(session, match);
                 if (emptyFolders.Count > 0) RestoreEmptyFolders(emptyFolders, sessions);
                 ResortNodes();
                 RestoreExpandedPaths(expandedPaths);
@@ -216,11 +224,12 @@ namespace SuperPutty
             SelectionChanged?.Invoke(SelectedSession);
         }
 
-        private void TryAddSessionNode(SessionData session)
+        private void TryAddSessionNode(SessionData session, Func<SessionData, bool> match = null)
         {
             SubscribeSession(session);
             TreeNode nodeParent = this.nodeRoot;
-            if (this.filter == null || this.filter(session))
+            var isMatch = match ?? this.filter;
+            if (isMatch == null || isMatch(session))
             {
                 if (session.SessionId != null && session.SessionId != session.SessionName)
                 {
@@ -695,15 +704,16 @@ namespace SuperPutty
             GetAllSessions(node, sessions);
             if (sessions.Count == 0) return;
 
+            string targets = showingSearchResults ? "visible sessions" : "sessions";
             int available = SuperPuTTY.AvailableSessionTabs(m_DockPanel);
             if (sessions.Count > available)
             {
-                MessageBox.Show(this, $"This folder contains {sessions.Count} sessions and there are {available} available tab slots. Select a smaller folder or close some tabs.",
-                    "Connect All", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, $"This folder contains {sessions.Count} {targets} and there are {available} available tab slots. Select a smaller folder or close some tabs.",
+                    ConnectAllLabel, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (sessions.Count > ConnectAllConfirmationThreshold &&
-                MessageBox.Show(this, $"Open all {sessions.Count} sessions?", "Connect All",
+                MessageBox.Show(this, $"Open {sessions.Count} {targets} in this folder?", ConnectAllLabel,
                     MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
                 return;
 
@@ -711,7 +721,7 @@ namespace SuperPutty
             {
                 connectAllCancellation = cancellation;
                 connectAllToolStripMenuItem.Text = "Cancel Connect All";
-                SuperPuTTY.ReportStatus("Starting {0} sessions. To stop pending launches, choose Cancel Connect All from the folder menu.", sessions.Count);
+                SuperPuTTY.ReportStatus("Starting {0} {1}. To stop pending launches, choose Cancel Connect All from the folder menu.", sessions.Count, targets);
                 try
                 {
                     var result = await RunConnectAllAsync(sessions, session => SuperPuTTY.OpenBatchSessionAsync(session, cancellation.Token),
@@ -734,7 +744,7 @@ namespace SuperPutty
                 finally
                 {
                     connectAllCancellation = null;
-                    if (!IsDisposed && !Disposing) connectAllToolStripMenuItem.Text = "Connect All";
+                    if (!IsDisposed && !Disposing) connectAllToolStripMenuItem.Text = ConnectAllLabel;
                 }
             }
         }
@@ -815,8 +825,11 @@ namespace SuperPutty
             }
         }
 
+        private string ConnectAllLabel => showingSearchResults ? "Connect All Visible Sessions" : "Connect All";
+
         private void contextMenuStripFolder_Opening(object sender, CancelEventArgs e)
         {
+            this.connectAllToolStripMenuItem.Text = connectAllCancellation == null ? ConnectAllLabel : "Cancel Connect All";
             bool isRootNode = this.treeView1.SelectedNode != this.nodeRoot;
             this.renameToolStripMenuItem.Enabled = isRootNode;
             // TODO: handle removing folder and nodes in it recursively
@@ -1362,19 +1375,28 @@ namespace SuperPutty
         #endregion
 
         #region Search
+        private void txtSearch_TextChanged(object sender, EventArgs e)
+        {
+            this.searchTimer.Stop();
+            if (SuperPuTTY.Settings.FilterSessionsOnChange)
+                this.searchTimer.Start();
+        }
+
+        private void searchTimer_Tick(object sender, EventArgs e)
+        {
+            if (SuperPuTTY.Settings.FilterSessionsOnChange)
+                this.ApplySearch(this.txtSearch.Text);
+            else
+                this.searchTimer.Stop();
+        }
+
         private void txtSearch_KeyDown(object sender, KeyEventArgs e)
         {
             switch (e.KeyCode)
             {
                 case Keys.Enter:
-                    if (SuperPuTTY.Settings.FilterSessionsOnChange)
-                    {
+                    if (this.ApplySearch(this.txtSearch.Text) && SuperPuTTY.Settings.FilterSessionsOnChange)
                         treeView1.Focus();
-                    }
-                    else
-                    {
-                        this.ApplySearch(this.txtSearch.Text);
-                    }
                     e.Handled = true;
                     e.SuppressKeyPress = true;
                     break;
@@ -1401,26 +1423,36 @@ namespace SuperPutty
             this.txtSearch.Text = "";
             this.ApplySearch("");
         }
-        private void ApplySearch(string txt)
+        private bool ApplySearch(string txt)
         {
+            this.searchTimer.Stop();
             Log.InfoFormat("Applying Search: txt={0}.", txt);
 
-            // define filter
             SearchFilter searchFilter = new SearchFilter(SuperPuTTY.Settings.SessionsSearchMode, txt);
-            this.filter = searchFilter.IsMatch;
-
-            // reload
-            this.LoadSessions(preserveEmptyFolders: true);
-
-            // if "clear" show init state otherwise expand all to show all matches
-            if (string.IsNullOrEmpty(txt))
+            bool hasQuery = !String.IsNullOrEmpty(txt);
+            Func<SessionData, bool> preparedMatch = null;
+            if (hasQuery && searchFilter.Mode == SearchMode.Regex && searchFilter.Error == null)
             {
-                this.ExpandInitialTree();
+                // Validate the whole search before replacing any visible results.
+                var matches = new HashSet<SessionData>();
+                foreach (var session in SuperPuTTY.GetAllSessions())
+                {
+                    if (searchFilter.IsMatch(session)) matches.Add(session);
+                    if (searchFilter.Error != null) break;
+                }
+                preparedMatch = matches.Contains;
             }
-            else
-            {
-                this.treeView1.ExpandAll();
-            }
+            this.searchError.SetError(this.txtSearch, searchFilter.Error ?? String.Empty);
+            if (searchFilter.Error != null) return false;
+
+            this.filter = hasQuery ? new Func<SessionData, bool>(searchFilter.IsMatch) : null;
+            this.showingSearchResults = hasQuery;
+
+            this.LoadSessions(preserveEmptyFolders: true, match: preparedMatch);
+
+            if (showingSearchResults) this.treeView1.ExpandAll();
+            else this.ExpandInitialTree();
+            return true;
         }
 
         public enum SearchMode
@@ -1440,9 +1472,9 @@ namespace SuperPutty
                     {
                         this.Regex = new Regex(this.Filter, RegexOptions.None, TimeSpan.FromMilliseconds(100));
                     }
-                    catch (Exception ex)
+                    catch (ArgumentException ex)
                     {
-                        Log.Error("Could not parse pattern: " + filter, ex);
+                        Error = "Invalid regular expression. " + ex.Message;
                     }
                 }
             }
@@ -1454,14 +1486,12 @@ namespace SuperPutty
                 string filter = this.Filter ?? String.Empty;
                 if (this.Mode == SearchMode.Regex)
                 {
-                    try { return this.Regex == null || this.Regex.IsMatch(name); }
+                    try { return this.Regex != null && this.Regex.IsMatch(name); }
                     catch (RegexMatchTimeoutException)
                     {
-                        // Disable this expression for the rest of the search so many sessions
-                        // cannot each consume another timeout on the UI thread.
-                        Log.Warn("Session search expression exceeded its time limit and was disabled.");
+                        Error = "The regular expression took too long to match.";
                         this.Regex = null;
-                        return true;
+                        return false;
                     }
                 }
                 var comparison = this.Mode == SearchMode.CaseInSensitive
@@ -1471,6 +1501,7 @@ namespace SuperPutty
             public SearchMode Mode { get; set; }
             public string Filter { get; set; }
             public Regex Regex { get; set; }
+            internal string Error { get; private set; }
         }
         #endregion
 
@@ -1505,14 +1536,6 @@ namespace SuperPutty
             ExternalApplications.openFileZilla(session); 
         }
 
-        // Remove in a future cleanup. The active search handlers call ApplySearch directly.
-        private void txtSearch_TextChanged(object sender, EventArgs e)
-        {
-            if (SuperPuTTY.Settings.FilterSessionsOnChange)
-            {
-                this.ApplySearch(this.txtSearch.Text);
-            }
-        }
     }
 
 }

@@ -27,14 +27,12 @@ namespace SuperPutty
 
         private void contextMenuStrip_Opening(object sender, CancelEventArgs e)
         {
-            int idx = IndexAtCursor();
-            e.Cancel = idx == -1;
+            var layout = this.listBoxLayouts.SelectedItem as LayoutData;
+            e.Cancel = layout == null;
 
             if (e.Cancel)
                 return;
             
-            LayoutData layout = (LayoutData) this.listBoxLayouts.Items[idx];
-
             loadInNewInstanceToolStripMenuItem.Enabled = !SuperPuTTY.Settings.SingleInstanceMode;
             renameToolStripMenuItem.Enabled = !layout.IsReadOnly;
             deleteToolStripMenuItem.Enabled = !layout.IsReadOnly;
@@ -45,11 +43,7 @@ namespace SuperPutty
             if (e.Button == MouseButtons.Right)
             {
                 // select item under mouse
-                int idx = this.listBoxLayouts.IndexFromPoint(e.X, e.Y);
-                if (idx != -1)
-                {
-                    this.listBoxLayouts.SelectedIndex = idx;
-                }
+                this.listBoxLayouts.SelectedIndex = this.listBoxLayouts.IndexFromPoint(e.X, e.Y);
             }
         }
 
@@ -107,12 +101,12 @@ namespace SuperPutty
         private void deleteToolStripMenuItem_Click(object sender, EventArgs e)
         {
             LayoutData layout = (LayoutData)this.listBoxLayouts.SelectedItem;
-            if (layout != null)
+            if (layout != null && !layout.IsReadOnly)
             {
                 if (DialogResult.Yes == MessageBox.Show(this, "Delete Layout (" + layout.Name + ")?", "Delete Layout", MessageBoxButtons.YesNo, MessageBoxIcon.Warning))
                 {
                     try { SuperPuTTY.RemoveLayout(layout.Name, true); }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
                     {
                         MessageBox.Show(this, "Unable to delete layout: " + ex.Message, "Delete Layout",
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -124,7 +118,7 @@ namespace SuperPutty
         private void renameToolStripMenuItem_Click(object sender, EventArgs e)
         {
             LayoutData layout = (LayoutData)this.listBoxLayouts.SelectedItem;
-            if (layout != null)
+            if (layout != null && !layout.IsReadOnly)
             {
                 dlgRenameItem renameDialog = new dlgRenameItem
                 {

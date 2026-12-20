@@ -792,6 +792,7 @@ namespace SuperPutty
             this.textBoxVNCLocation.Name = "textBoxVNCLocation";
             this.textBoxVNCLocation.Size = new System.Drawing.Size(357, 22);
             this.textBoxVNCLocation.TabIndex = 31;
+            this.textBoxVNCLocation.DoubleClick += new System.EventHandler(this.textBoxVNCLocation_DoubleClick);
             // 
             // btnBrowseRDP
             // 
@@ -822,6 +823,7 @@ namespace SuperPutty
             this.textBoxRDPLocation.Name = "textBoxRDPLocation";
             this.textBoxRDPLocation.Size = new System.Drawing.Size(357, 22);
             this.textBoxRDPLocation.TabIndex = 31;
+            this.textBoxRDPLocation.DoubleClick += new System.EventHandler(this.textBoxRDPLocation_DoubleClick);
             // 
             // buttonBrowseWinSCP
             // 
