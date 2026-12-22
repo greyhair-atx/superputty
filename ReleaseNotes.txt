@@ -1,3 +1,10 @@
+SuperPuTTY Community Edition 1.8.6
+ - Back up preferences, sessions, layouts, and session docking positions in one archive. Preview a full restore or merge just the sessions.
+ - Search the Sessions tree as you type, rename its root label, and connect only the visible matches in a folder.
+ - Reconnect a session with its saved settings and keep the current workspace visible when switching settings folders.
+ - Launch Command Prompt and Windows PowerShell as administrator and use the configured shortcut to open Options.
+ - Improve keyboard focus in hosted tabs, guard layout transitions, and save scripts and session backups atomically.
+
 SuperPuTTY Community Edition 1.8.5
  - Checked VirusTotal on December 5, 2026. The latest reports for all nine scanned release files show zero malicious or suspicious detections. McAfeeD no longer flags the signed installer.
  - The November 27 scan recorded the original McAfeeD detection (ti!C96F30261088). See docs/releases/SuperPuTTY-CE-1.8.5-VirusTotal.pdf for the original results, file hashes and links to the live reports.
