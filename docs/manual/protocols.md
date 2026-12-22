@@ -29,7 +29,7 @@ For TigerVNC, SuperPuTTY continues watching the launched viewer after capturing 
 
 If a viewer exits during startup, SuperPuTTY stops trying to capture its window and logs the executable path and exit code. Check the viewer's arguments and connection settings. In particular, TigerVNC sessions should use `host::port`, without the TightVNC-only `-scale=auto` and `-port=` arguments.
 
-Win CMD and Windows PowerShell use the existing native Windows console host. The current implementation does not use ConPTY, WebView2, or a browser-based terminal renderer.
+To open Command Prompt or Windows PowerShell with elevation, choose **Run as administrator** on the Connect toolbar. See [Open a local shell](getting-started.md#open-a-local-shell).
 
 ## Arguments and credentials
 

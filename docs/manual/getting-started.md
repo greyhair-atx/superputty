@@ -10,6 +10,10 @@ For connections used more than once, create a [saved session](sessions.md). Save
 
 See [Connection types](protocols.md) for the client required by each protocol and how its window is hosted.
 
+## Open a local shell
+
+Select **Win CMD** or **PowerShell** in the **Protocol** list on the Connect toolbar. Choose **Connect** to open the shell in a tab. To open an elevated shell in a separate window, choose **Run as administrator** and approve the Windows prompt.
+
 ## Main menus
 
 ### File
@@ -22,28 +26,31 @@ See [Connection types](protocols.md) for the client required by each protocol an
 - **Edit Sessions in Notepad** opens the session XML for advanced inspection.
 - **Reload Sessions** reloads the saved session database.
 - **Save Layout** and **Save Layout As** store named docking layouts.
+- **Back Up Workspace** saves preferences, sessions, layouts, and docking positions to a `.spbackup` archive.
+- **Restore Workspace** previews a full restore or a session-only merge from an archive. See [workspace backups](settings.md#backups).
 
 ### View
 
-Use this menu to show the Sessions, Session Detail, Layouts, and Log Viewer panels; toggle toolbars, status bar, or menu bar; enable Always On Top; or enter full screen.
+Open the **Sessions**, **Session Detail**, **Layouts**, and **Log Viewer** panels from this menu. Use **Toolbars > Quick Connection** or **Toolbars > Send Commands** to show the corresponding toolbar. The menu also controls the status bar, menu bar, **Always On Top**, and **Full Screen**.
 
 ### Tools
 
 - **PuTTY Configuration** opens PuTTY's configuration window.
 - **Open Log File Location** opens the active log directory in File Explorer.
 - **Toggle Command Mask** hides command-toolbar text while typing.
-- **Options** configures programs, interface behavior, shortcuts, updates, logging-related behavior, and file-transfer defaults.
+- **SupperPuTTY CE GUI Options** configures the theme, session tree, tabs, and docking.
+- **SupperPuTTY CE Advanced Options** configures client paths, the settings folder, startup layout, shortcuts, protocols, and updates.
 
 ### Help
 
-- **Documentation** opens this manual online when no local CHM manual is installed.
+- **Documentation** opens a local CHM manual if installed. Otherwise, it offers to open this manual online.
 - **Diagnostics** contains developer and cleanup commands.
 - **Check for Updates** checks the selected update channel.
 - **About SuperPuTTY CE** shows version and project credits.
 
 ## Sessions and command toolbars
 
-The Sessions panel supports filtering, folders, drag-and-drop organization, and context-menu actions. Activate a selected session to open it; use the edit action when you want to change its saved definition without connecting.
+Double-click a saved session in **Sessions** to connect, or right-click it and choose **Edit** to change its saved settings. See [Saved sessions](sessions.md) for search and folder actions.
 
 The command toolbar sends text to the active terminal or to the sessions selected in its target list. Press Enter to send the text with a trailing Enter key, or Shift+Enter to send the text without the trailing Enter. Command history can be retained for the configured number of days. Use **Toggle Command Mask** before typing sensitive interactive input, and avoid keeping secrets in command history.
 
@@ -51,27 +58,21 @@ The Script Editor is intended for multi-line commands and [SPSL scripts](scripti
 
 ## Tabs
 
-Document tabs use rounded upper corners and outlined states:
-
-- Active: dark gray background with white text and outline.
-- Inactive: light gray background with dark text and a middle-gray outline.
-- Hovered: middle gray background with dark text and a white outline.
-
-The active tab joins visually with its application frame. Each document tab retains its own close button and normal DockPanelSuite docking behavior.
+Drag a tab to a docking guide to split the workspace or drag it away to float it in its own window. Save an arrangement you want to reuse as a [named layout](layouts.md#named-layouts).
 
 ## Useful defaults
 
-- `F2`: Options
+- `F2`: Advanced Options
 - `F3`: show or hide the menu bar
 - `F11`: full screen
 - `Ctrl+S`: save the current named layout
 - `Ctrl+Shift+8`: toggle command masking
 
-Additional shortcuts can be assigned under **Tools > SupperPuTTY CE Advanced Options > Shortcuts**.
+Assign, change, or clear the **Options** shortcut and other configurable bindings under **Tools > SupperPuTTY CE Advanced Options > Shortcuts**. On the **Advanced** tab, **Enable Keyboard Shortcuts** controls whether these bindings are active.
 
-Assign **RestartSession** there to invoke PuTTY's **Restart Session** command for the current tab. It has no default key binding and applies to PuTTY sessions, not VNC, RDP, or local shell tabs.
+Assign **RestartSession** there to invoke PuTTY's **Restart Session** command for the current PuTTY tab. It starts unassigned. To apply edits to a saved profile, use [Reconnect with Saved Settings](sessions.md#apply-edits-to-an-open-tab).
 
-Closing an active session tab through its close button, context menu, or **CloseTab** shortcut asks for confirmation. **Cancel** keeps the session open and is the default selection. Sessions that exit on their own close without prompting; an approved multiple-tab close does not prompt again for each tab. Application shutdown continues to use the existing **Confirm Exit** preference.
+Closing an active session tab through its close button, context menu, or **CloseTab** shortcut asks for confirmation. **Cancel** is selected by default and keeps the tab open. See [closing session tabs](settings.md#closing-session-tabs) for middle-click and bulk close behavior.
 
 ## Focus retries
 

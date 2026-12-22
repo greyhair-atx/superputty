@@ -39,6 +39,8 @@ SENDLINE whoami
 
 Use the Script Editor from the command toolbar to create, load, save, and run scripts. A saved session can also reference an SPSL file to run when the session opens.
 
+The editor replaces an existing script only after writing the new contents successfully. If saving fails, the editor reports the error and keeps the text available so you can retry or choose another path.
+
 A failed or unsupported command stops the script and reports its line number in the status area. Later commands are not executed. Remote startup scripts download in the background with a ten-second overall deadline; closing the session cancels its pending download. Startup scripts wait until the terminal window has been captured before executing.
 
 Scripts with overlapping target sessions run one at a time, including their sleeps and prompts. A later script waits until all its target sessions are available; closing its targets cancels the wait. Scripts on separate sessions can run concurrently. Command-toolbar input to a session reserved by a script is rejected with a busy status message.

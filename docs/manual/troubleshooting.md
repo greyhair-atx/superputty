@@ -15,6 +15,8 @@ Choose **Tools > Open Log File Location** and open the newest SuperPuTTY log. Re
 
 For Win CMD or PowerShell, confirm that the standard Windows `conhost.exe`, `cmd.exe`, or Windows PowerShell executable has not been replaced or blocked. These tabs host native console windows; they do not depend on ConPTY or WebView2.
 
+If a terminal tab shows a startup error and offers **Retry**, correct the client path or connection problem and choose **Retry**. If you edited the saved connection profile, use [Reconnect with Saved Settings](sessions.md#apply-edits-to-an-open-tab) or reopen the saved session to pick up the edits.
+
 ## SCP asks for a password instead of using a key
 
 - Confirm the session's **Private Key** points to a readable `.ppk` file.
@@ -31,6 +33,11 @@ See [SCP file transfers](scp-file-transfers.md) for the complete authentication 
 - Check OneDrive or Controlled Folder Access notifications.
 - Review whether SuperPuTTY reported a fallback to `%LOCALAPPDATA%\SuperPuTTY`.
 - Back up files before manually editing or replacing settings.
+- If another window saved changes first, use **File > Reload Sessions** before retrying a session save. Restart SuperPuTTY before retrying a preference save. See [Settings and storage](settings.md#file-locations).
+
+## Restore is unavailable in the backup preview
+
+Review the file and layout details in the preview. If an archived layout fails validation, select **Merge Sessions Only** to recover the sessions when the preview offers that choice. See [workspace backup and restore](settings.md#backups).
 
 ## Layout problems
 

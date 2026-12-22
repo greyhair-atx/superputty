@@ -2,27 +2,21 @@
 
 [Back to the manual](README.md)
 
-Layouts store DockPanelSuite window placement: docked tool panels, floating panels, document areas, pane proportions, and tab placement.
+Layouts store the positions and sizes of docked and floating panels, panes, and tabs. SuperPuTTY also remembers individual saved-session docking positions in `SessionDocking.xml` in the settings folder.
 
 ## Automatic layout
 
-Select `<Auto Restore>` as **Tools > SupperPuTTY CE Advanced Options > General > Default Layout** to retain the application workspace between runs.
-
-The community version deliberately separates workspace restoration from connection restoration:
-
-- Docking geometry and tool-window placement are restored.
-- Previously active PuTTY and SCP sessions are not reopened automatically.
-- The automatic layout is saved during a normal application close.
-
-This prevents an application restart from unexpectedly reconnecting to every server that was open previously.
+Select `<Auto Restore>` under **Tools > SupperPuTTY CE Advanced Options > General > Default Layout**. A normal close saves the workspace arrangement. The next launch restores panel placement and leaves previous session tabs closed.
 
 ## Named layouts
 
-Use **File > Save Layout As** to create a named layout. Named layouts retain their traditional behavior and may include sessions intentionally stored with the layout.
+Arrange the workspace and choose **File > Save Layout As** to create a named layout. Include the saved session tabs you want to reopen when loading that layout.
 
-Use the Layouts panel to load, rename, remove, or mark an existing named layout as the default. `Ctrl+S` updates the active named layout.
+Open **View > Layouts** and double-click a layout to load it. Right-click a layout for **Load**, **Rename**, **Delete**, or **Set as Default Layout**. The default layout opens on startup. Use **File > Save Layout** or **Ctrl+S** to update the active named layout.
 
-Changing layouts asks for confirmation before closing active session tabs. Cancel keeps the workspace open. Deleting the active layout keeps the workspace visible and clears the save target. The next **Save Layout** asks for a filename.
+Switching layouts asks for confirmation before closing active session tabs. **Cancel** keeps the workspace open. Deleting the active layout clears the save target and keeps the workspace visible. The next **Save Layout** asks for a filename. Changing the [settings folder](settings.md#file-locations) has the same effect on the open workspace and save target.
+
+Renaming the startup layout updates **Default Layout** to the new name. Deleting it clears **Default Layout**, so the next launch uses the built-in workspace. If SuperPuTTY cannot save that preference change, it rolls back the rename or deletion.
 
 ## Recovery
 

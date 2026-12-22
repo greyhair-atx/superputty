@@ -2,13 +2,19 @@
 
 [Back to the manual](README.md) · [Installation and recovery](installation.md)
 
-## 1.8.4: new installer and explicit MSI migration
+## Choose the upgrade path
 
-1.8.4 introduces a new Inno installer with a modern look and a choice of current-user or machine-wide installation. Version 1.8.3 used MSI. Automatic MSI-to-Inno replacement is not supported. Back up active preferences and the entire configured settings folder, close applications/clients, and retain a verified recovery MSI before removal.
+- **Inno setup (introduced in 1.8.4).** Run the newer signed setup in the same installation scope.
+- **Older MSI installation.** Back up your files, explicitly remove the installed MSI, then run the signed Inno setup in the original scope.
+- **Portable ZIP.** Close SuperPuTTY and extract the new ZIP to a fresh folder. See [portable ZIP instructions](installation.md#no-install-zip).
 
-Use the actual installed ProductCode with `winget uninstall --product-code "{PRODUCT-CODE}" --exact` or `msiexec /x {PRODUCT-CODE}`. Do not pass a scope filter to WinGet removal: catalog matching can omit current-user MSI registration. Elevate for machine scope, wait, inspect the exit code and confirm removal. Then install the signed Inno EXE in the original scope. See the installation guide for commands.
+Before upgrading, back up the active preferences and the entire configured settings folder. See the [manual backup instructions](settings.md#manual-backups-and-preference-recovery) for the files to copy. If your current copy offers **File > Back Up Workspace**, you can also create an archive for [in-app restore or merge](settings.md#backups). Back up external files separately.
 
-Removal and installation are separate, non-atomic operations. If replacement cannot complete, preserve logs and backups and restore the matching verified MSI. Never claim an Inno installer is MSI in a WinGet manifest. WinGet catalog submission remains separate from the 1.8.4 release; use its signed setup download.
+## MSI-to-Inno migration
+
+Close SuperPuTTY and its connection clients. Retain a verified recovery MSI matching the installed version and scope. Follow [the MSI removal steps](installation.md#back-up-and-migrate-from-msi) using the actual installed ProductCode. After confirming removal, run the newer signed Inno setup in the original scope.
+
+Removal and installation are separate operations. If replacement fails, preserve logs and backups and restore the matching verified MSI if needed.
 
 ## Inno-to-Inno upgrades
 
@@ -20,7 +26,7 @@ After interruption, close setup and retry the **same installer and scope**. Pres
 
 ## Settings and compatibility
 
-The executable remains `SuperPutty.exe`, namespace `SuperPutty`, and AssemblyProduct `SuperPuTTY`, preserving preference discovery. `%USERPROFILE%\SuperPuTTY.settings` takes precedence over preferences beside the executable. Sessions and layouts use the configured settings folder. Atomic preference saves retain `.bak`; restoration is manual. Keep private backups until launch, sessions and layouts are checked.
+`%USERPROFILE%\SuperPuTTY.settings` takes precedence over preferences beside `SuperPutty.exe`. Sessions and layouts use the configured settings folder. SuperPuTTY keeps a `.bak` copy of the previous preference save and can recover it when the preference file is missing or damaged. See [preference recovery](settings.md#manual-backups-and-preference-recovery). Keep private backups until you have verified launch, sessions, and layouts.
 
 The ZIP does not migrate registrations or isolate settings. Extract into a fresh directory and deliberately select existing settings. Coexistence with upstream remains unsupported because settings and shortcuts can overlap.
 

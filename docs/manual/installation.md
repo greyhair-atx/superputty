@@ -1,5 +1,7 @@
 # Installation
 
+[Back to the manual](README.md) · [Upgrading](upgrading.md)
+
 Download the setup or portable ZIP for the version you want from [SuperPuTTY Community Edition releases](https://github.com/greyhair-atx/superputty/releases). Use the checksums and installation guide supplied with that release. A single signed Inno setup supports both installation scopes.
 
 ## Package and scope
@@ -43,7 +45,7 @@ Elevate for machine-scope removal. MSI exit 0 means success; 3010 requires a res
 
 ## Install and first launch
 
-Run the installer and select the scope. Install PuTTY/PSCP from the [official PuTTY site](https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html). In Tools > SupperPuTTY CE Advanced Options > General, select `putty.exe`, optionally `pscp.exe`, and a writable settings folder. Other clients are required only for their associated protocols. Default Layout `<Auto Restore>` restores window arrangement without reopening prior connections.
+Run the installer and select the scope. Install PuTTY and PSCP from the [official PuTTY site](https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html). Under **Tools > SupperPuTTY CE Advanced Options > General**, select `putty.exe`, `pscp.exe` if you use SCP, and a writable settings folder. See [Getting started](getting-started.md) to open your first connection.
 
 For unattended setup, wait and check the exit code. Use an elevated shell and `/ALLUSERS` for machine scope:
 
@@ -64,6 +66,6 @@ Uninstall through Windows Settings > Apps or the registered Inno uninstaller. Do
 
 Extract `SuperPuTTY-CE-<version>-portable-win-x64.zip` completely into a new writable directory, verify the EXE signature, and run `SuperPutty.exe`. Never extract over a running application. The ZIP has no uninstall registration and does not remove an MSI.
 
-This is not an isolated portable profile: `%USERPROFILE%\SuperPuTTY.settings` takes precedence; preferences beside the EXE are used only if there is no profile file. Sessions and layouts use the configured settings folder. Back up before switching copies.
+`%USERPROFILE%\SuperPuTTY.settings` takes precedence over preferences beside the EXE. Sessions and layouts use the configured settings folder. Before switching copies, see [workspace backups](settings.md#backups).
 
-Further details: [upgrade compatibility](https://github.com/greyhair-atx/superputty/blob/master/docs/manual/upgrading.md), [license](https://github.com/greyhair-atx/superputty/blob/master/License.txt), [third-party notices](https://github.com/greyhair-atx/superputty/blob/master/THIRD-PARTY-NOTICES.txt), and [security](https://github.com/greyhair-atx/superputty/blob/master/docs/manual/security.md).
+See also [license](../../License.txt), [third-party notices](../../THIRD-PARTY-NOTICES.txt), and [security and privacy](security.md).

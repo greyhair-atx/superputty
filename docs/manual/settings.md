@@ -7,7 +7,7 @@
 SuperPuTTY uses two related locations:
 
 - `SuperPutty.settings` stores application preferences. It is normally in `%USERPROFILE%`; the file beside `SuperPutty.exe` is used when no profile settings file exists.
-- The configured settings folder contains `Sessions.XML`, `AutoRestoreLayout.XML`, named layouts, and theme resources.
+- The configured settings folder contains `Sessions.XML`, `AutoRestoreLayout.XML`, `SessionDocking.xml`, named layouts under `layouts`, and theme resources.
 
 New profiles reuse an existing writable Documents-based SuperPuTTY folder when available. Otherwise, the application uses `%LOCALAPPDATA%\SuperPuTTY`. If a configured folder becomes unwritable, SuperPuTTY can fall back to Local AppData and copy settings while preserving files already there. It validates the session catalog before saving the new folder. If copying or validation fails, check the original folder and restart SuperPuTTY. The configured path remains available for retry.
 
@@ -31,45 +31,56 @@ Under **Tools > SupperPuTTY CE Advanced Options > Protocols**, check the protoco
 
 Hidden protocols still work for saved sessions. When editing an existing session, its current protocol remains available so it is not changed accidentally.
 
-## Closing session tabs (unreleased improvements)
+## Closing session tabs
 
-Closing a connected, connecting or reconnecting tab asks for confirmation. A confirmed disconnected session does not need the session-close warning. If SuperPuTTY cannot determine the connection state, it warns that the session may still be connected; Cancel keeps the tab open.
+Closing a connected, connecting, or reconnecting tab asks for confirmation. If SuperPuTTY cannot determine the connection state, it warns that the session may still be connected. Choose **Cancel** to keep the tab open. Tabs that exit on their own and confirmed disconnected sessions close without a session-close warning.
 
-Embedded RDP uses the client's connection events and connection-state property. A running external PuTTY or RDP process can remain open after disconnection, so those clients retain the uncertainty warning. Window titles and TCP sockets are not treated as proof that a remote session has ended. These checks do not determine whether a remote command or job is running. Confirmed bulk closes and application shutdown retain their existing confirmation behavior.
+Embedded RDP reports its connection state directly. External PuTTY and RDP clients can remain open after disconnection, so SuperPuTTY can still warn that the session may be connected. An approved bulk close proceeds without individual prompts. Application shutdown uses **Exit Confirmation**.
 
-## SCP interactive authentication (unreleased)
+Under **Tools > SupperPuTTY CE GUI Options > Tabs and Docking**, enable **Middle-click closes tabs without confirmation** to close tabs immediately with the middle mouse button. It is off by default. The tab's **X** still follows the normal confirmation rules.
 
-Edit a saved SCP or SSH session and enable **Interactive SCP authentication (MFA)**. SCP directory listings and transfers then open an embedded PSCP console. Enter the password, verification code, recovery code or other server-requested response directly in that console. PSCP handles hidden input and host-key confirmation. Stored passwords and password-file arguments are not supplied in this mode.
+## SCP interactive authentication
 
-Use **Cancel** to stop the operation and its console processes. Operations time out after five minutes without output/progress (or a longer configured PSCP timeout). Each directory listing or transfer starts a new connection and may require MFA again. The existing batch authentication mode remains the default. Authentication responses are not captured in SuperPuTTY logs. Enabling this option does not change terminal SSH authentication.
+Edit a saved SCP or SSH session and enable **Interactive SCP authentication (MFA)** to have PSCP display password and verification prompts in a console. Reopen the file transfer tab after saving. See [interactive password and MFA prompts](scp-file-transfers.md#interactive-password-and-mfa-prompts).
 
-## Application theme (1.8.3)
+## Application theme
 
 Under **Tools > SupperPuTTY CE GUI Options > Misc > Theme**, choose Light, Dark, Dark Modern, or System. Save and restart to apply the choice. Light is the default; Dark Modern uses a VS Code inspired palette and flat document tabs. System follows the Windows app preference at startup using the original Dark style. External terminal and remote desktop colors are configured in their own applications. Dark mode was contributed by [dustinreeves](https://github.com/dustinreeves).
 
 ## Keyboard shortcuts
 
-Use **Tools > SupperPuTTY CE Advanced Options > Shortcuts** to bind a function key or a combination with **Ctrl** or **Alt**. Older bindings that use ordinary typing keys without these modifiers are ignored. Use **Clear** in the shortcut editor to remove a binding.
+Use **Tools > SupperPuTTY CE Advanced Options > Shortcuts** to bind a function key or a combination with **Ctrl** or **Alt**. Older bindings that use ordinary typing keys without these modifiers are ignored. Use **Clear** in the shortcut editor to remove a binding. The **Options** binding defaults to **F2** and opens Advanced Options. Use **Enable Keyboard Shortcuts** on the **Advanced** tab to control configurable bindings.
 
 ## Backups
 
-Use **File > Back Up Workspace** to save preferences, the loaded session catalog, the current window layout, named layouts, and remembered session docking positions to one `.spbackup` archive. The archive is a ZIP containing application data. Keep it private, and back up external files such as private keys, custom theme icons, and SPSL scripts separately.
+### Create a backup
 
-Use **File > Restore Workspace** to open an archive and review the file changes and session additions, updates, and removals. The preview also flags client and private-key paths that may need attention on the destination PC. **Cancel** leaves your workspace as it was. Close any other SuperPuTTY windows using the same settings folder before choosing **Restore and Close**.
+Choose **File > Back Up Workspace** and save the `.spbackup` file. It contains preferences, the loaded session catalog, the current window layout, named layouts, and remembered session docking positions. Keep the archive private. Back up external files such as private keys, custom theme icons, and SPSL scripts separately.
 
-Select **Merge Sessions Only** to add sessions from the backup while preserving sessions already in the current catalog. When the same session path has different settings, the preview lists the changed fields and defaults to **Keep Current**. Choose **Use Backup** to replace that session or **Keep Both** to save the backup entry under the displayed copy path. The preview also shows alternate paths when an incoming session would occupy a current folder, or vice versa. **Merge and Close** applies the selected session changes to `Sessions.XML`. Catalogs with external session collections use full restore.
+### Preview and restore a workspace
 
-If a layout fails validation, the preview shows the affected layout and still offers **Merge Sessions Only** for a valid session catalog. With **Auto Restore** selected, **Merge and Close** saves the current docking layout as part of the normal shutdown.
+1. Close any other SuperPuTTY windows that use the same settings folder. In the remaining window, choose **File > Restore Workspace** and select the `.spbackup` file.
+2. Review file changes, session additions, updates, and removals, and any client or private-key path warnings. **Cancel** closes the preview without applying it.
+3. Choose **Restore and Close** to apply the backup and close SuperPuTTY. Reopen it to load the restored workspace.
 
-Restore uses the current settings folder and leaves layouts that are absent from the archive in place. It saves the previous versions of the files it changes under **Workspace Backups** in that folder before writing. Reopen SuperPuTTY to load the restored workspace. To undo a restore, open its recovery archive through the same preview. Keep a copy of the recovery archive if a restore is interrupted.
+Restore uses the current settings folder and leaves named layouts that are absent from the archive in place. Before writing, it saves a recovery archive under **Workspace Backups** in that folder. To recover the previous versions of changed files, open that archive through **File > Restore Workspace** and review the preview again.
 
-Close SuperPuTTY before making a manual backup. Copy at least:
+### Merge sessions from a backup
+
+In the restore preview, select **Merge Sessions Only** to add sessions to the current catalog while keeping its settings and layouts. For a backup session with different settings at the same path, review the changed fields and choose **Keep Current**, **Use Backup** to replace the current definition, or **Keep Both** to save the incoming entry at the displayed copy path. The preview also offers alternate paths for session and folder name conflicts.
+
+Choose **Merge and Close** and reopen SuperPuTTY to see the merged sessions. With `<Auto Restore>` selected, SuperPuTTY saves the current window arrangement during shutdown. If a layout in the archive fails validation, you can still merge from a valid session catalog. Catalogs with external session collections require a full restore.
+
+### Manual backups and preference recovery
+
+Close SuperPuTTY before making a manual backup. Copy these files and folders where present.
 
 - `SuperPutty.settings`
 - `Sessions.XML`
 - `AutoRestoreLayout.XML`
+- `SessionDocking.xml`
 - the `layouts` directory
-- custom theme icons or SPSL scripts
+- custom theme icons and SPSL scripts
 
 The application also creates timestamped session backups when replacing the session database.
 
@@ -89,6 +100,6 @@ See [Security and privacy](security.md) for credential, host-key, certificate, s
 
 ## Updates
 
-The update channel can be selected under **Tools > SupperPuTTY CE Advanced Options**. Choose the community-fork channel for releases from `greyhair-atx/superputty`, or upstream when following Jim Radford's original project releases.
+Use **Tools > SupperPuTTY CE Advanced Options > Advanced > Update channel**. Choose **Community fork** for releases from `greyhair-atx/superputty` or **Official upstream** for releases from Jim Radford's original project.
 
 New profiles default to **Community fork**. Missing or unrecognized channel values also use the community repository. An explicitly saved **Official upstream** or **Community fork** choice is preserved; upgrading does not migrate existing preferences.

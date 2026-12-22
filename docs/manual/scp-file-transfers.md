@@ -17,6 +17,14 @@ SuperPuTTY uses PuTTY's `pscp.exe` for the integrated two-pane file browser. Sup
 
 SSH saved sessions can also carry these file-transfer options when SCP is opened for that session.
 
+## Upload and download files
+
+1. Double-click a saved SCP session, or right-click a saved SSH session and choose **File Transfer**.
+2. Navigate to the source file and destination folder in the **Local** and **Remote** panes. To upload, drag from **Local** to **Remote**. To download, drag from **Remote** to **Local**. Drop on a folder or in empty space to use the destination pane's current folder.
+3. Review the source and target if prompted, then watch the transfer list for progress and results. To stop a running transfer, right-click its row and choose **Cancel**.
+
+If the **Remote** pane asks you to sign in after opening a folder batch, click **Refresh** in that pane to retry the listing and authenticate.
+
 ## Optional WinSCP and FileZilla shortcuts
 
 Paths for WinSCP and FileZilla can be set under **Tools > SupperPuTTY CE Advanced Options > General**. When a configured executable is available, the saved session's context menu can launch that program with the session's host, port, username, and local or remote starting path.
@@ -37,13 +45,15 @@ PSCP then presents its own console for passwords, token codes and subsequent cha
 
 Without connection sharing, each directory listing or transfer creates a new SSH connection and can prompt again. A completed upload can trigger a directory refresh and another login. SuperPuTTY does not retain the console responses for later operations.
 
+Choose **Cancel** in the PSCP console to stop the operation. Interactive operations time out after five minutes without output or progress, or after the configured PSCP timeout if it is longer. This setting applies only to SCP listings and transfers.
+
 ## Reuse an open SSH connection
 
 PuTTY connection sharing allows PSCP to open file-transfer channels over an already authenticated SSH connection:
 
 1. Set the **Username** explicitly in the SuperPuTTY saved session. Entering a username only at PuTTY's terminal prompt does not populate this field. A blank PSCP username can fail to match the shared connection.
 2. In the selected saved PuTTY profile, enable **Connection > SSH > Share SSH connections if possible**, leaving upstream and downstream sharing enabled, then save the profile.
-3. Select that profile in the SuperPuTTY session. If the SSH connection was opened before sharing was enabled, close and reconnect that SSH tab and complete all authentication challenges.
+3. Select that profile in the SuperPuTTY session. If the SSH connection was opened before sharing was enabled, choose **Reconnect with Saved Settings** from the terminal tab's context menu and complete the authentication prompts.
 4. Keep the SSH terminal open and choose **File Transfer** for the saved session. A separate SCP entry can share it too when its host, port, username and profile settings match. Keep interactive authentication enabled for a server requiring additional prompts if a fresh connection becomes necessary.
 
 Both clients must run as the same Windows user at a compatible elevation level. Use the same host spelling and port. `-share` in Extra Arguments explicitly enables sharing and is accepted by PuTTY and PSCP. For a shared SSH entry, avoid PSCP-only switches such as `-sftp` in Extra Arguments, because that field also goes to PuTTY; use a separate SCP entry if PSCP-specific arguments are needed.

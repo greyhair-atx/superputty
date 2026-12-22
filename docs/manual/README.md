@@ -1,30 +1,29 @@
 # SuperPuTTY Community Edition User Manual
 
-This manual applies to the 64-bit Windows SuperPuTTY Community Edition 1.8.4 maintained at [greyhair-atx/superputty](https://github.com/greyhair-atx/superputty). Its redesigned installer has a new look and offers current-user or all-users installation in one signed setup.
+This manual covers SuperPuTTY Community Edition 1.8.6 for 64-bit Windows. SuperPuTTY organizes PuTTY terminals, remote desktops, local shells, and file transfers in a tabbed workspace.
 
-SuperPuTTY is a Windows workspace for organizing PuTTY terminals and related tools in tabs. PuTTY performs the SSH connection and terminal emulation; SuperPuTTY manages sessions, tabs, layouts, file transfers, and supporting tools.
+See the [1.8.6 release notes](../releases/1.8.6.md) for changes in this version and the [workflow diagrams](../diagrams/user-workflows.md) for common tasks.
 
 ## Manual contents
 
-- [1.8.4 release notes](../releases/1.8.4.md) and [validation/scan results](../RELEASE-1.8.4-RESULTS.md)
-- [Historical 1.7.5 release validation](../releases/1.7.5.md)
 - [Installation](installation.md)
 - [Upgrading and coexistence](upgrading.md)
 - [Getting started and interface](getting-started.md)
 - [Saved sessions](sessions.md)
 - [Connection types](protocols.md)
-- [Screenshots and capture notes](../README.md)
 - [SCP file transfers](scp-file-transfers.md)
 - [Layouts](layouts.md)
 - [Settings and storage](settings.md)
+- [Back up, restore, or merge a workspace](settings.md#backups)
 - [Security and privacy](security.md)
 - [SPSL scripting](scripting.md)
 - [Troubleshooting](troubleshooting.md)
 - [Upgrading from 1.5](upgrading-from-1.5.md)
+- [Historical screenshots and capture notes](../README.md)
 
 ## Requirements
 
-- Tested on Windows 11 x64. Windows 10 x64 compatibility is expected with .NET Framework 4.8 or later, but has not been tested for 1.8.4.
+- Windows x64. The installer requires Windows 10 build 19041 or later. Release acceptance testing targets Windows 11 x64.
 - Microsoft .NET Framework 4.8
 - 64-bit PuTTY for SSH terminals
 - PSCP for the integrated SCP browser
